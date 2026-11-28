@@ -35,9 +35,9 @@ libhal_add_library(util
         modules/enum.cppm
         modules/i2c.cppm
         modules/interrupts.cppm
-        modules/map.cppm
         modules/math.cppm
         modules/overflow_counter.cppm
+        modules/rescale.cppm
         modules/serial.cppm
         modules/spi.cppm
         modules/steady_clock.cppm
@@ -64,9 +64,9 @@ libhal_add_tests(util
         enum
         i2c
         interrupts
-        map
         math
         overflow_counter
+        rescale
         serial
         spi
         steady_clock

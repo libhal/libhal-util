@@ -12,18 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export module hal.util:map;
+export module hal.util:rescale;
 
 import std;
 
 /**
- * @defgroup Map Map
+ * @defgroup Rescale Rescale
  *
  */
 namespace hal::inline v6 {
 /**
- * @ingroup Map
- * @brief Map an target value [x] from an input range [a,b] to an output range
+ * @ingroup Rescale
+ * @brief Rescale a value [x] from an input range [a,b] to an output range
  * [c,d].
  *
  * Another term for this is an affine transformation which follows this
@@ -45,13 +45,14 @@ namespace hal::inline v6 {
  * @param p_target - target value within p_input_range to be mapped to the
  * output range.
  * @param p_input_range - the input range of p_target
- * @param p_output_range - the output range to map p_target to
+ * @param p_output_range - the output range to rescale p_target to
  * @return constexpr float - value mapped from input range to the output
  * range. The output is clamped to the output range.
  */
-export [[nodiscard]] constexpr float map(float p_target,
-                                  std::pair<float, float> p_input_range,
-                                  std::pair<float, float> p_output_range)
+export [[nodiscard]] constexpr float rescale(
+  float p_target,
+  std::pair<float, float> p_input_range,
+  std::pair<float, float> p_output_range)
 {
   /**
    *                / d - c \
@@ -69,4 +70,4 @@ export [[nodiscard]] constexpr float map(float p_target,
 
   return clamped_y;
 }
-}  // namespace hal
+}  // namespace hal::inline v6
