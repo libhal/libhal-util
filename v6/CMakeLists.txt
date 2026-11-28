@@ -34,6 +34,7 @@ libhal_add_library(util
         modules/comparison.cppm
         modules/enum.cppm
         modules/i2c.cppm
+        modules/inplace_string.cppm
         modules/interrupts.cppm
         modules/map.cppm
         modules/math.cppm
@@ -63,6 +64,7 @@ libhal_add_tests(util
         can
         enum
         i2c
+        inplace_string
         interrupts
         map
         math
