@@ -109,20 +109,22 @@ export template<class Out = void, class In>
   if (not(p_scale.upper > p_scale.lower)) {
     return p_to.first;
   }
-  auto const value = std::clamp(p_scale.value, p_scale.lower, p_scale.upper);
+  auto const clamped = std::clamp(p_scale.value, p_scale.lower, p_scale.upper);
 
   if constexpr (std::floating_point<In> or std::floating_point<out_t>) {
     using float_t = std::conditional_t<std::floating_point<out_t>, out_t, In>;
+
+    // Each input once, in the type it's computed in
+    auto const value = static_cast<float_t>(clamped);
+    auto const lower = static_cast<float_t>(p_scale.lower);
+    auto const upper = static_cast<float_t>(p_scale.upper);
     auto const first = static_cast<float_t>(p_to.first);
     auto const last = static_cast<float_t>(p_to.last);
+
     // The ratio first, as the old map() did: it is exactly 1 when the scale
     // and the range are the same, so the value comes back unchanged
-    auto const ratio = (last - first) / (static_cast<float_t>(p_scale.upper) -
-                                         static_cast<float_t>(p_scale.lower));
-    auto const result =
-      ((static_cast<float_t>(value) - static_cast<float_t>(p_scale.lower)) *
-       ratio) +
-      first;
+    float_t const ratio = (last - first) / (upper - lower);
+    float_t const result = ((value - lower) * ratio) + first;
     if constexpr (std::floating_point<out_t>) {
       // Rounding can land just past an end; keep it within the range
       return std::clamp(result, std::min(first, last), std::max(first, last));
@@ -148,20 +150,23 @@ export template<class Out = void, class In>
                          std::uint64_t>;
     using signed_wide =
       std::conditional_t<(sizeof(out_t) <= 2), std::int32_t, std::int64_t>;
-    // Never negative: the value is clamped to the scale. A signed bound that
-    // wraps when cast still subtracts exactly, modulo 2^n.
-    auto const steps = static_cast<wide>(static_cast<wide>(value) -
-                                         static_cast<wide>(p_scale.lower));
-    auto const span = static_cast<wide>(static_cast<wide>(p_scale.upper) -
-                                        static_cast<wide>(p_scale.lower));
+
+    // Each input once, in the type it's computed in. A signed bound that wraps
+    // in `wide` still subtracts exactly, modulo 2^n.
+    auto const value = static_cast<wide>(clamped);
+    auto const lower = static_cast<wide>(p_scale.lower);
+    auto const upper = static_cast<wide>(p_scale.upper);
+    auto const first = static_cast<signed_wide>(p_to.first);
+    auto const last = static_cast<signed_wide>(p_to.last);
+
+    // Never negative: the value is clamped to the scale
+    wide const steps = value - lower;
+    wide const span = upper - lower;
     // Negative for a reversed range
-    auto const delta =
-      static_cast<signed_wide>(static_cast<signed_wide>(p_to.last) -
-                               static_cast<signed_wide>(p_to.first));
+    signed_wide const delta = last - first;
     auto const magnitude = static_cast<wide>((delta < 0) ? -delta : delta);
     auto const offset =
       static_cast<signed_wide>(((steps * magnitude) + (span / 2)) / span);
-    auto const first = static_cast<signed_wide>(p_to.first);
     return static_cast<out_t>((delta < 0) ? (first - offset)
                                           : (first + offset));
   }
