@@ -6,21 +6,27 @@ Inline version namespaces are shown with their public ``hal::`` spelling.
 
 .. toctree::
    :maxdepth: 1
+   :caption: Interface utilities
+
+   can
+   i2c
+   interrupts
+   serial
+   spi
+   steady_clock
+
+.. toctree::
+   :maxdepth: 1
+   :caption: General utilities
 
    as_bytes
    bit
    bit_ranges
    busy_scope
-   can
    comparison
    enum
-   i2c
-   interrupts
    math
    overflow_counter
    rescale
-   serial
-   spi
-   steady_clock
    to_array
    units
