@@ -10,11 +10,22 @@ embedded resources.
 
 ## 📚 Software APIs & Usage
 
-To learn about the available drivers and APIs see the
-[API Reference](https://libhal.github.io/latest/api/)
-documentation page or look at the
-[`include/libhal-util`](https://github.com/libhal/libhal-util/tree/main/include/libhal-util)
-directory.
+The [API reference](https://libhal.github.io/api/libhal-util/main/) previews the
+v6 module APIs. Use its version selector for published releases. Tags starting
+with `5.` document the stable headers; tags starting with `6.` document
+modules. Each reference contains only its matching major version.
+
+Build either reference from this repository's root (requires Doxygen):
+
+```sh
+python3 -m pip install -r v6/docs/requirements.txt
+conan hal docs v5/docs
+conan hal docs --warnings-as-errors v6/docs
+```
+
+Generated HTML is in `v5/docs/build/local/` or `v6/docs/build/local/`.
+Pull requests validate the module reference without publishing. Docs-only
+changes skip the Conan package/test jobs.
 
 ## 🧰 Getting Started with libhal
 

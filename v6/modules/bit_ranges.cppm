@@ -225,8 +225,11 @@ export inline constexpr set_bits_fn set_bits{};
 }  // namespace views
 }  // namespace hal::inline v6
 
+/// @cond INTERNAL
 /// set_bits_view's iterators hold their own copy of the bits, so they stay
 /// valid after the view is destroyed, as std::ranges::iota_view's do.
 template<std::unsigned_integral T>
 inline constexpr bool
   std::ranges::enable_borrowed_range<hal::set_bits_view<T>> = true;
+
+/// @endcond

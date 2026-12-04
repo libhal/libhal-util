@@ -29,15 +29,16 @@ def setup(app: Sphinx):
 html_css_files = [
     'extra.css',
 ]
-breathe_projects = {"libhal": "../build/xml"}
-breathe_default_project = "libhal"
+breathe_projects = {"libhal-util": "build/xml"}
+breathe_default_project = "libhal-util"
 breathe_default_members = ('members',)
-project = "libhal"
+project = "libhal-util"
 source_suffix = {
     '.rst': 'restructuredtext',
     '.md': 'markdown'
 }
 master_doc = 'index'
+exclude_patterns = ['build', '.venv']
 highlight_language = 'c++'
 html_static_path = ['_static']
 templates_path = ['_templates']

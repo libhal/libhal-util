@@ -225,6 +225,7 @@ private:
   hal::ref<hal::basic_lock> m_lock;
 };
 
+/// @cond INTERNAL
 /// Holds the bus of a `hal::thread_safe_i2c` that owns it. It is a separate
 /// base, listed first, so the bus is fully constructed before
 /// `thread_safe_i2c_base` refers to it.
@@ -246,6 +247,8 @@ protected:
 template<>
 class thread_safe_i2c_storage<hal::i2c>
 {};
+
+/// @endcond
 
 /**
  * @ingroup I2CUtils

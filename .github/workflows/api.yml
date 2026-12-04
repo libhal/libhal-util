@@ -15,34 +15,28 @@
 name: 📚 Deploy APIs
 
 on:
+  pull_request:
+    paths:
+      - "v5/docs/**"
+      - "v6/docs/**"
+      - "v6/modules/**"
+      - ".github/workflows/api.yml"
   release:
-    types:
-      - published
+    types: [published]
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  deploy_api_docs:
-    # Releases of other major versions (e.g. 6.0.0-alpha.1) are not v5 docs.
-    if: >-
-      github.event_name != 'release' ||
-      startsWith(github.ref_name, '5.')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-python@v4
-        with:
-          python-version: 3.x
-      - run: sudo apt update
-      - run: sudo apt install -y doxygen
-      - run: pip install -r docs/requirements.txt gitpython requests
-      - run: wget https://raw.githubusercontent.com/libhal/ci/5.x.y/scripts/api.py
-      - run: python api.py build --version ${{ github.ref_name }}
-      - run: python api.py deploy --version ${{ github.ref_name }} --repo-name ${{ github.event.repository.name }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.API_PUSH_TOKEN }}
+  api:
+    uses: libhal/ci/.github/workflows/api_docs_gen.yml@5.x.y
+    with:
+      version: ${{ github.event.pull_request.head.sha || github.ref_name }}
+      dry_run: ${{ github.event_name == 'pull_request' }}
+      # Stable release tags use headers; main and module releases use v6.
+      dir: ${{ startsWith(github.ref_name, '5.') && 'v5' || 'v6' }}
+      warnings_as_errors: ${{ !startsWith(github.ref_name, '5.') }}
+    secrets: inherit
