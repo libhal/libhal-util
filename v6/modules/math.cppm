@@ -13,7 +13,7 @@
 // limitations under the License.
 
 /**
- * @file math.hpp
+ * @file math.cppm
  * @brief Compile time generic math utility functions
  * @defgroup Math Math
  */

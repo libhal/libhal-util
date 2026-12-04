@@ -25,7 +25,7 @@ import std;
  */
 namespace hal::inline v6 {
 /**
- * @ingroup BitLimits
+ * @ingroup Bit
  * @brief Generate a mask of 1s at compile time
  *
  * @tparam BitWidth - number of 1s in the mask
@@ -45,7 +45,7 @@ export template<std::size_t BitWidth, std::integral T>
 }
 
 /**
- * @ingroup BitLimits
+ * @ingroup Bit
  * @brief Similar to std::numeric_limits<T> except that this object can give
  * properties of integral types of arbitrary bit widths.
  *
@@ -64,7 +64,7 @@ struct bit_limits
   static_assert(BitWidth != 0, "The BitWidth cannot be 0.");
 
   /**
-   * @ingroup BitLimits
+   * @ingroup Bit
    * @brief Get the maximum value available for an integer of `BitWidth` size
    * and that can be stored within `int_t`.
    *
@@ -86,7 +86,7 @@ struct bit_limits
   }
 
   /**
-   * @ingroup BitLimits
+   * @ingroup Bit
    * @brief Get the minimum value available for an integer of `BitWidth` size
    * and that can be stored within `int_t`.
    *
@@ -351,8 +351,11 @@ export struct bit_mask
 export template<std::size_t ByteIndex1, std::size_t ByteIndex2 = ByteIndex1>
 struct byte_mask
 {
+  /// Number of bits in one byte.
   static constexpr auto bits_per_byte = 8;
+  /// First byte covered by the mask.
   static constexpr auto start_byte = std::min(ByteIndex1, ByteIndex2);
+  /// Last byte covered by the mask.
   static constexpr auto end_byte = std::max(ByteIndex1, ByteIndex2);
   /**
    *
@@ -400,9 +403,13 @@ constexpr hal::bit_mask byte_m = byte_mask<ByteIndex1, ByteIndex2>::value;
 export template<std::size_t NibbleIndex1, std::size_t NibbleIndex2 = NibbleIndex1>
 struct nibble_mask
 {
+  /// Number of bits in one nibble.
   static constexpr auto bits_per_nibble = 4;
+  /// First nibble covered by the mask.
   static constexpr auto start_nibble = std::min(NibbleIndex1, NibbleIndex2);
+  /// Last nibble covered by the mask.
   static constexpr auto end_nibble = std::max(NibbleIndex1, NibbleIndex2);
+  /// The mask spanning the selected nibbles.
   static constexpr auto value = hal::bit_mask{
     .position = bits_per_nibble * start_nibble,
     .width = bits_per_nibble * (1 + (end_nibble - start_nibble)),
@@ -834,6 +841,7 @@ public:
   }
 
 protected:
+  /// Underlying value manipulated by derived bit helpers.
   T m_value;
 };
 

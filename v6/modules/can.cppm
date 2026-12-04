@@ -30,11 +30,13 @@ namespace hal::inline v6 {
  *
  * CAN Bit Quanta Timing Diagram of:
  *
+ * @code{.text}
  *                               | <--- sjw ---> |
  *         ____    ______    __________    __________
  *      _/ SYNC \/  PROP  \/   PHASE1   \/   PHASE2   \_
  *       \______/\________/\____________/\____________/
  *                                       ^ Sample point
+ * @endcode
  */
 export struct can_bus_divider_t
 {
@@ -113,6 +115,7 @@ export [[nodiscard]] constexpr auto operator==(can_bus_divider_t const& p_lhs,
          p_lhs.synchronization_jump_width == p_rhs.synchronization_jump_width;
 }
 
+/// Total CAN bit length in time quanta, including the synchronization segment.
 export [[nodiscard]] constexpr std::uint16_t bit_width(
   can_bus_divider_t const& p_settings)
 {

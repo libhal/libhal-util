@@ -33,11 +33,13 @@ jobs:
         with:
           filters: |
             v5:
-              - "v5/**"
-              - ".github/workflows/ci.yml"
+              - "v5/**/*.{c,cc,cpp,cxx,cppm,h,hh,hpp,hxx,inc,inl,s,S,asm,ld,cmake}"
+              - "v5/**/CMakeLists.txt"
+              - "v5/**/conanfile.py"
             v6:
-              - "v6/**"
-              - ".github/workflows/ci.yml"
+              - "v6/**/*.{c,cc,cpp,cxx,cppm,h,hh,hpp,hxx,inc,inl,s,S,asm,ld,cmake}"
+              - "v6/**/CMakeLists.txt"
+              - "v6/**/conanfile.py"
 
   library_check_v5:
     needs: changes
