@@ -29,10 +29,8 @@ void multiply_test()
     "One"_test = [] { expect(that % 1 == hal::multiply(1, 1).value()); };
     "Boundaries"_test = [] {
       expect(that % 4294967295UL == hal::multiply(1UL, 4294967295UL).value());
-      expect(that % -2147483647L ==
-             hal::multiply(-1LL, 2147483647LL).value());
-      expect(that % 2147483648L ==
-             hal::multiply(-1LL, -2147483648LL).value());
+      expect(that % -2147483647L == hal::multiply(-1LL, 2147483647LL).value());
+      expect(that % 2147483648L == hal::multiply(-1LL, -2147483648LL).value());
     };
     "Exceptions"_test = [] {
       expect(!hal::multiply(hal::u32{ 5U }, hal::u32{ 4294967295U }));
@@ -55,9 +53,9 @@ void distance_test()
     "Zero"_test = [] { expect(that % 0 == hal::distance(0, 0)); };
     "One"_test = [] { expect(that % 1 == hal::distance(0, 1)); };
     "Boundaries"_test = [] {
-      expect(that % hal::u32{ 4294967294UL } ==
-             hal::distance(hal::u32{ 1UL },
-                           std::numeric_limits<hal::u32>::max()));
+      expect(
+        that % hal::u32{ 4294967294UL } ==
+        hal::distance(hal::u32{ 1UL }, std::numeric_limits<hal::u32>::max()));
       expect(that % hal::u32{ 4294967295UL } ==
              hal::distance(std::numeric_limits<std::int32_t>::min(),
                            std::numeric_limits<std::int32_t>::max()));
@@ -77,9 +75,7 @@ void equals_test()
   using namespace boost::ut;
 
   "hal::equals()"_test = [] {
-    "zero"_test = [] {
-      expect(hal::equals(0.0f, (0.1f - 0.1f), 0.000001f));
-    };
+    "zero"_test = [] { expect(hal::equals(0.0f, (0.1f - 0.1f), 0.000001f)); };
     "one"_test = [] { expect(hal::equals(1.0f, (0.5f + 0.5f), 0.000001f)); };
     "boundaries"_test = [] {
       expect(hal::equals(std::numeric_limits<float>::max(),
@@ -263,6 +259,119 @@ void divide_test()
   };
 }
 
+/// Values that stress a divide: the ends of the type, around zero, and
+/// around multiples of the denominator
+template<std::integral T, auto Denominator>
+std::vector<T> edge_values()
+{
+  constexpr auto denominator = static_cast<T>(Denominator);
+  std::vector<T> values{ std::numeric_limits<T>::min(),
+                         static_cast<T>(std::numeric_limits<T>::min() + 1),
+                         std::numeric_limits<T>::max(),
+                         static_cast<T>(std::numeric_limits<T>::max() - 1),
+                         0,
+                         1,
+                         denominator,
+                         static_cast<T>(denominator - 1),
+                         static_cast<T>(denominator + 1),
+                         static_cast<T>(denominator / 2),
+                         static_cast<T>((denominator / 2) + 1) };
+  if constexpr (std::is_signed_v<T>) {
+    values.push_back(-1);
+    values.push_back(static_cast<T>(-denominator));
+    values.push_back(static_cast<T>(-(denominator / 2)));
+    values.push_back(static_cast<T>(-((denominator / 2) + 1)));
+  }
+  // Four denominators wide, where the remainder matters most
+  constexpr T small_range = (denominator <= (std::numeric_limits<T>::max() / 4))
+                              ? static_cast<T>(denominator * 4)
+                              : std::numeric_limits<T>::max();
+  // Pseudo-random values across the whole range (64-bit LCG, Knuth's MMIX)
+  hal::u64 state = 0x2545'F491'4F6C'DD1D;
+  for (int i = 0; i < 20'000; i++) {
+    state = (state * 6'364'136'223'846'793'005U) + 1'442'695'040'888'963'407U;
+    values.push_back(static_cast<T>(state));
+    values.push_back(static_cast<T>(static_cast<T>(state) % small_range));
+  }
+  return values;
+}
+
+/// Checks the constant divide against the run-time one for every mode
+template<std::integral T, auto Denominator>
+void matches_runtime_divide()
+{
+  using namespace boost::ut;
+  using hal::rounding;
+  constexpr auto denominator = static_cast<T>(Denominator);
+  int mismatches = 0;
+  for (T const value : edge_values<T, Denominator>()) {
+    hal::division<T> const terms{ .num = value, .den = denominator };
+    if ((hal::divide<rounding::floor, Denominator>(value) !=
+         hal::divide<rounding::floor, T>(terms)) or
+        (hal::divide<rounding::ceil, Denominator>(value) !=
+         hal::divide<rounding::ceil, T>(terms)) or
+        (hal::divide<rounding::round, Denominator>(value) !=
+         hal::divide<rounding::round, T>(terms))) {
+      mismatches++;
+    }
+  }
+  expect(that % 0 == mismatches) << "denominator" << Denominator;
+}
+
+void divide_by_constant_test()
+{
+  using namespace boost::ut;
+  using hal::rounding;
+
+  "hal::divide<Mode, Denominator>()"_test = [] {
+    "matches the run-time divide for i64"_test = [] {
+      matches_runtime_divide<hal::i64, 1>();
+      matches_runtime_divide<hal::i64, 2>();
+      matches_runtime_divide<hal::i64, 3>();
+      matches_runtime_divide<hal::i64, 7>();
+      matches_runtime_divide<hal::i64, 10>();
+      matches_runtime_divide<hal::i64, 641>();
+      matches_runtime_divide<hal::i64, 10'000>();
+      matches_runtime_divide<hal::i64, 1'000'000>();
+      matches_runtime_divide<hal::i64, 1'048'576>();
+      matches_runtime_divide<hal::i64, 999'999'999'989>();
+      matches_runtime_divide<hal::i64, 4'611'686'018'427'387'905>();
+      matches_runtime_divide<hal::i64, std::numeric_limits<hal::i64>::max()>();
+    };
+
+    "matches the run-time divide for u64"_test = [] {
+      matches_runtime_divide<hal::u64, 3U>();
+      matches_runtime_divide<hal::u64, 10'000U>();
+      matches_runtime_divide<hal::u64, 6'000'000U>();
+      matches_runtime_divide<hal::u64, (hal::u64{ 1 } << 63U) - 1U>();
+    };
+
+    "matches the run-time divide for 32-bit types"_test = [] {
+      matches_runtime_divide<hal::i32, 10'000>();
+      matches_runtime_divide<hal::u32, 7U>();
+    };
+
+    "rounds like the run-time divide"_test = [] {
+      // 0.5 rounds to even: 15,000 / 10,000 is 2, 25,000 / 10,000 is 2
+      expect(that % 2 ==
+             hal::divide<rounding::round, 10'000>(hal::i64{ 15'000 }));
+      expect(that % 2 ==
+             hal::divide<rounding::round, 10'000>(hal::i64{ 25'000 }));
+      expect(that % -2 ==
+             hal::divide<rounding::round, 10'000>(hal::i64{ -15'000 }));
+      expect(that % -4 == hal::divide<rounding::floor, 2>(hal::i64{ -7 }));
+      expect(that % -3 == hal::divide<rounding::ceil, 2>(hal::i64{ -7 }));
+    };
+
+    "Is usable in constant expressions"_test = [] {
+      static_assert(hal::divide<rounding::round, 10'000>(
+                      hal::i64{ 123'456'789'012 }) == 12'345'679);
+      static_assert(hal::divide<rounding::floor, 3>(hal::i64{ -10 }) == -4);
+      static_assert(hal::divide<rounding::ceil, 7U>(hal::u64{ 50 }) == 8U);
+    };
+  };
+}
+
 }  // namespace
 
 int main()
@@ -271,4 +380,5 @@ int main()
   distance_test();
   equals_test();
   divide_test();
+  divide_by_constant_test();
 }
