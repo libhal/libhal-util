@@ -282,6 +282,17 @@ std::vector<T> edge_values()
     values.push_back(static_cast<T>(-(denominator / 2)));
     values.push_back(static_cast<T>(-((denominator / 2) + 1)));
   }
+  if constexpr (sizeof(T) == sizeof(hal::u64)) {
+    // Around 2^32, where a numerator stops fitting in 32 bits
+    constexpr auto boundary = static_cast<T>(hal::u64{ 1 } << 32U);
+    for (int offset = -2; offset <= 2; offset++) {
+      auto const value = static_cast<T>(boundary + static_cast<T>(offset));
+      values.push_back(value);
+      if constexpr (std::is_signed_v<T>) {
+        values.push_back(static_cast<T>(-value));
+      }
+    }
+  }
   // Four denominators wide, where the remainder matters most
   constexpr T small_range = (denominator <= (std::numeric_limits<T>::max() / 4))
                               ? static_cast<T>(denominator * 4)
@@ -292,6 +303,14 @@ std::vector<T> edge_values()
     state = (state * 6'364'136'223'846'793'005U) + 1'442'695'040'888'963'407U;
     values.push_back(static_cast<T>(state));
     values.push_back(static_cast<T>(static_cast<T>(state) % small_range));
+    if constexpr (sizeof(T) == sizeof(hal::u64)) {
+      // Numerators that fit in 32 bits, as most readings do
+      auto const narrow = static_cast<T>(state >> 32U);
+      values.push_back(narrow);
+      if constexpr (std::is_signed_v<T>) {
+        values.push_back(static_cast<T>(-narrow));
+      }
+    }
   }
   return values;
 }
@@ -334,6 +353,9 @@ void divide_by_constant_test()
       matches_runtime_divide<hal::i64, 10'000>();
       matches_runtime_divide<hal::i64, 1'000'000>();
       matches_runtime_divide<hal::i64, 1'048'576>();
+      // Either side of 2^32, where the remainder stops fitting in 32 bits
+      matches_runtime_divide<hal::i64, 4'294'967'295>();
+      matches_runtime_divide<hal::i64, 4'294'967'297>();
       matches_runtime_divide<hal::i64, 999'999'999'989>();
       matches_runtime_divide<hal::i64, 4'611'686'018'427'387'905>();
       matches_runtime_divide<hal::i64, std::numeric_limits<hal::i64>::max()>();
@@ -343,6 +365,7 @@ void divide_by_constant_test()
       matches_runtime_divide<hal::u64, 3U>();
       matches_runtime_divide<hal::u64, 10'000U>();
       matches_runtime_divide<hal::u64, 6'000'000U>();
+      matches_runtime_divide<hal::u64, 4'294'967'295U>();
       matches_runtime_divide<hal::u64, (hal::u64{ 1 } << 63U) - 1U>();
     };
 
