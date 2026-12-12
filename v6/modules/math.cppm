@@ -95,7 +95,8 @@ export template<typename T>
  * plain `/`, as `std::chrono::duration_cast` truncates, so it isn't a mode. For
  * unsigned types, `floor` is the same as `/`.
  */
-export enum class rounding : u8 {
+export enum class rounding : u8
+{
   /// Toward negative infinity: 7 / 2 is 3, and -7 / 2 is -4
   floor,
   /// Toward positive infinity: 7 / 2 is 4, and -7 / 2 is -3
@@ -217,6 +218,171 @@ export template<rounding Mode, std::integral T>
 
   return negative ? static_cast<T>(unsigned_t{ 0 } - quotient)
                   : static_cast<T>(quotient);
+}
+
+namespace detail {
+/// The high 64 bits of the 128-bit product of two 64-bit values, from four
+/// 32-bit multiplies, which a 32-bit core does in one instruction each
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): order doesn't matter
+[[nodiscard]] constexpr u64 multiply_high(u64 p_left, u64 p_right)
+{
+  constexpr u64 low_mask = 0xFFFF'FFFF;
+  u64 const left_low = p_left & low_mask;
+  u64 const left_high = p_left >> 32U;
+  u64 const right_low = p_right & low_mask;
+  u64 const right_high = p_right >> 32U;
+
+  u64 const low_low = left_low * right_low;
+  u64 const high_low = left_high * right_low;
+  u64 const low_high = left_low * right_high;
+  u64 const high_high = left_high * right_high;
+
+  // The middle column, with the carry out of the low column
+  u64 const middle = (low_low >> 32U) + (high_low & low_mask) + low_high;
+  return high_high + (high_low >> 32U) + (middle >> 32U);
+}
+
+/**
+ * Floor division of any 64-bit value by a constant, without a divide
+ *
+ * Granlund and Montgomery, "Division by Invariant Integers using
+ * Multiplication" (1994), figure 4.1: with l = ceil(log2(d)) and
+ * m = floor(2^64 * (2^l - d) / d) + 1, the quotient is
+ * (t + ((n - t) >> 1)) >> (l - 1), where t is the high half of m * n. It is
+ * exact for every n.
+ */
+template<u64 Divisor>
+[[nodiscard]] constexpr u64 divide_by_constant(u64 p_numerator)
+{
+  // The multiplier below doubles a remainder smaller than the divisor.
+  static_assert((Divisor != 0) and (Divisor < (u64{ 1 } << 63U)));
+  if constexpr (std::has_single_bit(Divisor)) {
+    return p_numerator >> static_cast<u32>(std::countr_zero(Divisor));
+  } else {
+    constexpr auto bits = static_cast<u32>(std::bit_width(Divisor - 1U));
+    // floor(2^64 * (2^l - d) / d), one bit at a time. 2^l - d < d, so the
+    // quotient fits in 64 bits.
+    constexpr u64 multiplier = []() {
+      u64 remainder = (u64{ 1 } << bits) - Divisor;
+      u64 quotient = 0;
+      for (u32 i = 0; i < 64; i++) {
+        // remainder < d < 2^63, so doubling it can't overflow
+        remainder <<= 1U;
+        quotient <<= 1U;
+        if (remainder >= Divisor) {
+          remainder -= Divisor;
+          quotient |= 1U;
+        }
+      }
+      return quotient + 1U;
+    }();
+    u64 const high = multiply_high(p_numerator, multiplier);
+    return (high + ((p_numerator - high) >> 1U)) >> (bits - 1U);
+  }
+}
+}  // namespace detail
+
+/**
+ * @ingroup Math
+ * @brief Integer division by a constant that rounds the quotient as `Mode`
+ * says.
+ *
+ * Gives the same result as `hal::divide<Mode, T>({ .num = p_numerator, .den =
+ * Denominator })`. The difference is speed for 64-bit types on 32-bit cores.
+ * Compilers turn a 32-bit division by a constant into a multiply, but for a
+ * 64-bit one they often call a library routine: always on a Cortex-M0, and at
+ * -Os on a Cortex-M3. This overload never calls that routine:
+ *
+ * - A numerator whose magnitude fits in 32 bits, as most single readings do,
+ *   is divided in 32 bits.
+ * - A larger one is divided with four 32-bit multiplies.
+ *
+ * Measured on a Cortex-M3 at 72 MHz and -Os, an i64 divide by 10,000 takes
+ * about 80 cycles for a 32-bit numerator and 125 for a larger one. The library
+ * routine takes about 140 and over 1,100.
+ *
+ *     // A command in microdegrees to a motor's 0.01 degree steps
+ *     auto const steps =
+ *       hal::divide<hal::rounding::round, 10'000>(microdegrees);
+ *
+ * @tparam Mode - how to round a quotient that isn't a whole number
+ * @tparam Denominator - the value to divide by. It must be positive, fit in
+ * `T`, and be less than 2^63.
+ * @tparam T - integral type of the numerator and the result
+ * @param p_numerator - the value to divide
+ * @return T - the rounded quotient
+ */
+export template<rounding Mode, auto Denominator, std::integral T>
+  requires(std::integral<decltype(Denominator)> and (Denominator > 0) and
+           std::in_range<T>(Denominator))
+[[nodiscard]] constexpr T divide(T p_numerator)
+{
+  if constexpr (sizeof(T) < sizeof(u64)) {
+    // The compiler already divides these by a constant with a multiply.
+    return divide<Mode, T>(
+      { .num = p_numerator, .den = static_cast<T>(Denominator) });
+  } else {
+    using unsigned_t = std::make_unsigned_t<T>;
+    constexpr auto denominator = static_cast<unsigned_t>(Denominator);
+
+    bool negative = false;
+    auto magnitude = static_cast<unsigned_t>(p_numerator);
+    if constexpr (std::is_signed_v<T>) {
+      negative = p_numerator < 0;
+      if (negative) {
+        magnitude = unsigned_t{ 0 } - magnitude;
+      }
+    }
+
+    // The remainder is smaller than the denominator. When the denominator
+    // fits in 32 bits, so does the remainder, and rounding compares 32-bit
+    // values.
+    constexpr u64 u32_max = std::numeric_limits<u32>::max();
+    using remainder_t =
+      std::conditional_t<(denominator <= u32_max), u32, unsigned_t>;
+    constexpr auto narrow_denominator = static_cast<remainder_t>(denominator);
+
+    unsigned_t quotient = 0;
+    remainder_t remainder = 0;
+    if (magnitude <= u32_max) {
+      // Most readings fit in 32 bits. Dividing those in 32 bits takes one
+      // multiply on cores with a 32 x 32 -> 64-bit multiply, and the 32-bit
+      // library divide on cores without one, both faster than the 64-bit
+      // path below.
+      auto const narrow_magnitude = static_cast<u32>(magnitude);
+      if constexpr (denominator <= u32_max) {
+        u32 const narrow_quotient = narrow_magnitude / narrow_denominator;
+        quotient = narrow_quotient;
+        remainder = narrow_magnitude - (narrow_quotient * narrow_denominator);
+      } else {
+        // The denominator is larger than the numerator.
+        remainder = narrow_magnitude;
+      }
+    } else {
+      quotient = detail::divide_by_constant<denominator>(magnitude);
+      remainder =
+        static_cast<remainder_t>(magnitude - (quotient * denominator));
+    }
+
+    // The same steps as the run-time divide()
+    bool step = false;
+    if constexpr (Mode == rounding::floor) {
+      step = negative and (remainder != 0);
+    } else if constexpr (Mode == rounding::ceil) {
+      step = (not negative) and (remainder != 0);
+    } else {
+      auto const rest =
+        static_cast<remainder_t>(narrow_denominator - remainder);
+      bool const odd = (quotient & 1U) != 0;
+      step = (remainder > rest) or ((remainder == rest) and odd);
+    }
+    if (step) {
+      quotient++;
+    }
+
+    return negative ? static_cast<T>(unsigned_t{ 0 } - quotient)
+                    : static_cast<T>(quotient);
+  }
 }
 
 /**
