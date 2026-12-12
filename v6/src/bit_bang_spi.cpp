@@ -82,10 +82,15 @@ void bit_bang_spi::driver_configure(hal::spi_settings const& p_settings)
 
 void bit_bang_spi::wait_half_period()
 {
-  // Counting from the previous edge, rather than from now, keeps the pin
-  // calls since that edge inside the wait instead of adding to it. If they
-  // already took longer, the next edge goes out now and the count restarts
-  // from it, so no half period is ever shorter than its ticks.
+  // A half period lasts its ticks from the previous edge. That covers the
+  // time the pin calls took to change the pins, plus the time remaining
+  // until the next edge, which this waits out. If the pin calls took longer
+  // than a half period, nothing is left to wait.
+  //
+  // It also sets up the next edge: m_edge becomes when the caller's next pin
+  // change goes out, a half period after the previous edge, or now if the pin
+  // calls ran late. The wait after that edge counts from it, so a late edge
+  // doesn't shorten the half period that follows.
   m_edge = std::max(m_edge + m_half_period_ticks, m_steady_clock->uptime());
   while (m_steady_clock->uptime() < m_edge) {
     continue;

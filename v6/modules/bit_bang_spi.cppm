@@ -42,9 +42,9 @@ namespace hal::inline v6 {
  * as they can with slow pins, such as an I/O expander's. The bus is never
  * faster than the rate asked for.
  *
- * The processor does nothing else during a transfer, apart from interrupts.
- * An interrupt in the middle stretches one SCK period, which spi devices
- * accept.
+ * The processor busy-waits for the whole transfer, so only interrupts can run
+ * until it ends. An interrupt in the middle stretches one SCK period. That's
+ * acceptable for spi: devices shift data on SCK's edges, whenever they come.
  *
  * ```cpp
  * hal::bit_bang_spi spi(sck_pin, copi_pin, cipo_pin, steady_clock, {
