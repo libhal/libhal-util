@@ -37,10 +37,16 @@ namespace hal::inline v6 {
  *
  * `clock_rate()` reports the rate of the half periods, rounded down to whole
  * hertz. Each half period is counted from when the previous edge was due, so
- * the time the pin calls take falls inside it. The real rate drops below
- * `clock_rate()` only when the pin calls alone take longer than a half period,
- * as they can with slow pins, such as an I/O expander's. The bus is never
- * faster than the rate asked for.
+ * the time the driver's calls take falls inside it. The real rate drops below
+ * `clock_rate()` only when those calls take longer than a half period, as they
+ * do at high rates or with slow pins, such as an I/O expander's. The bus is
+ * never faster than the rate asked for.
+ *
+ * The bus can't run faster than the driver's own work allows. Each bit makes
+ * eight virtual calls: three pin writes, one pin read and four `uptime()`
+ * calls. For example, on an STM32F103 at 72 MHz, each call takes about 35
+ * cycles and a bit takes about 395 cycles in all, so the bus tops out near
+ * 180 kHz, whatever rate is asked for.
  *
  * The processor busy-waits for the whole transfer, so only interrupts can run
  * until it ends. An interrupt in the middle stretches one SCK period. That's
