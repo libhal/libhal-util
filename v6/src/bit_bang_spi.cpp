@@ -82,8 +82,12 @@ void bit_bang_spi::driver_configure(hal::spi_settings const& p_settings)
 
 void bit_bang_spi::wait_half_period()
 {
-  auto const end = m_steady_clock->uptime() + m_half_period_ticks;
-  while (m_steady_clock->uptime() < end) {
+  // Counting from the previous edge, rather than from now, keeps the pin
+  // calls since that edge inside the wait instead of adding to it. If they
+  // already took longer, the next edge goes out now and the count restarts
+  // from it, so no half period is ever shorter than its ticks.
+  m_edge = std::max(m_edge + m_half_period_ticks, m_steady_clock->uptime());
+  while (m_steady_clock->uptime() < m_edge) {
     continue;
   }
 }
@@ -96,12 +100,14 @@ hal::byte bit_bang_spi::exchange(hal::byte p_byte)
     bool const out = ((hal::u32{ p_byte } >> (bit - 1U)) & 1U) != 0;
     bool in = false;
     if (m_sample_on_trailing_edge) {
-      // CPHA = 1: change COPI on the leading edge, sample on the trailing one
+      // CPHA = 1: change COPI on the leading edge, sample on the trailing
+      // one. The device holds CIPO until the next leading edge, so reading it
+      // just after the trailing edge keeps that edge straight out of the wait.
       m_sck->level(not m_idle_high);
       m_copi->level(out);
       wait_half_period();
-      in = m_cipo->level();
       m_sck->level(m_idle_high);
+      in = m_cipo->level();
       wait_half_period();
     } else {
       // CPHA = 0: COPI is ready before the leading edge, which samples it
@@ -122,6 +128,7 @@ void bit_bang_spi::driver_transfer(
   mem::scatter_span<hal::byte> p_data_in,
   hal::byte p_filler)
 {
+  m_edge = m_steady_clock->uptime();
   auto out = p_data_out.begin();
   auto const out_end = p_data_out.end();
   auto in = p_data_in.begin();

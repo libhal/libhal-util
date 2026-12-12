@@ -36,8 +36,10 @@ namespace hal::inline v6 {
  * are supported.
  *
  * `clock_rate()` reports the rate of the half periods, rounded down to whole
- * hertz. The pin calls add their own time on top, so the real rate is lower,
- * and lower still with slow pins, such as an I/O expander's. The bus is never
+ * hertz. Each half period is counted from when the previous edge was due, so
+ * the time the pin calls take falls inside it. The real rate drops below
+ * `clock_rate()` only when the pin calls alone take longer than a half period,
+ * as they can with slow pins, such as an I/O expander's. The bus is never
  * faster than the rate asked for.
  *
  * The processor does nothing else during a transfer, apart from interrupts.
@@ -92,7 +94,7 @@ private:
 
   /// Steady clock ticks in half an SCK period for a clock rate
   [[nodiscard]] hal::u64 half_period_ticks(hal::hertz p_clock_rate);
-  /// Busy-wait for half an SCK period
+  /// Busy-wait until half an SCK period after the previous edge
   void wait_half_period();
   /// Send one byte and return the byte received with it
   hal::byte exchange(hal::byte p_byte);
@@ -103,6 +105,8 @@ private:
   hal::ref<hal::steady_clock> m_steady_clock;
   /// Steady clock ticks in half an SCK period, rounded up
   hal::u64 m_half_period_ticks = 1;
+  /// When the latest edge was due, in steady clock ticks
+  hal::u64 m_edge = 0;
   /// SCK's level between transfers: CPOL
   bool m_idle_high = false;
   /// Change COPI on the leading edge and sample on the trailing one: CPHA

@@ -24,6 +24,24 @@ using namespace mp_units::si::unit_symbols;
 namespace {
 using bytes = std::vector<hal::byte>;
 
+/// A 1 MHz steady clock that ticks once every time it's read
+class ticking_clock final : public hal::steady_clock
+{
+public:
+  hal::u64 ticks = 0;
+
+private:
+  hal::hertz driver_frequency() override
+  {
+    return 1 * MHz;
+  }
+
+  hal::u64 driver_uptime() override
+  {
+    return ticks++;
+  }
+};
+
 /**
  * @brief A simulated spi device in one mode
  *
@@ -46,14 +64,28 @@ public:
   bytes received;
   /// SCK edges seen, rising or falling
   std::size_t edges = 0;
+  /// When each SCK edge came, once `slow_down()` gives the device a clock
+  std::vector<hal::u64> edge_ticks;
+
+  /// Make every pin call take this many ticks of the clock, like a GPIO
+  /// driver that takes real time
+  void slow_down(ticking_clock& p_clock, hal::u64 p_ticks_per_call)
+  {
+    m_clock = &p_clock;
+    m_ticks_per_call = p_ticks_per_call;
+  }
 
   void sck(bool p_high)
   {
+    take_time();
     if (p_high == m_sck) {
       return;
     }
     m_sck = p_high;
     edges++;
+    if (m_clock != nullptr) {
+      edge_ticks.push_back(m_clock->ticks);
+    }
     bool const leading = (p_high != m_idle_high);
     if (m_sample_on_trailing_edge) {
       // CPHA = 1: shift out on the leading edge, sample on the trailing one
@@ -75,11 +107,13 @@ public:
 
   void copi(bool p_high)
   {
+    take_time();
     m_copi = p_high;
   }
 
   [[nodiscard]] bool cipo()
   {
+    take_time();
     // With CPHA = 0 the first bit is out before the first edge
     if (not m_sample_on_trailing_edge and m_out_bits == 0) {
       return next_out_bit();
@@ -93,6 +127,13 @@ public:
   }
 
 private:
+  void take_time()
+  {
+    if (m_clock != nullptr) {
+      m_clock->ticks += m_ticks_per_call;
+    }
+  }
+
   [[nodiscard]] bool next_out_bit()
   {
     auto const index = m_out_bits / 8;
@@ -123,6 +164,8 @@ private:
   hal::u32 m_shift = 0;
   hal::u32 m_in_bits = 0;
   std::size_t m_out_bits = 0;
+  ticking_clock* m_clock = nullptr;
+  hal::u64 m_ticks_per_call = 0;
 };
 
 class clock_pin final : public hal::output_pin
@@ -207,24 +250,6 @@ private:
   }
 
   spi_device* m_device;
-};
-
-/// A 1 MHz steady clock that ticks once every time it's read
-class ticking_clock final : public hal::steady_clock
-{
-public:
-  hal::u64 ticks = 0;
-
-private:
-  hal::hertz driver_frequency() override
-  {
-    return 1 * MHz;
-  }
-
-  hal::u64 driver_uptime() override
-  {
-    return ticks++;
-  }
 };
 
 /// A device, its pins and a clock, wired to a bit-bang spi bus
@@ -368,4 +393,47 @@ int main()
     // 8 bits of two 5 µs halves at 100 kHz
     expect(that % (f.clock.ticks - start) >= 80);
   };
+
+  "slow pin calls fit inside each half period instead of adding to it"_test =
+    []() {
+      for (auto const mode : { hal::spi_mode::m0,
+                               hal::spi_mode::m1,
+                               hal::spi_mode::m2,
+                               hal::spi_mode::m3 }) {
+        // Setup
+        fixture f(mode);
+        // 1 µs per pin call, in a 10 µs period
+        f.device.slow_down(f.clock, 1);
+        f.device.reply = { 0xC3, 0x5A };
+        std::array<hal::byte, 2> const out{ 0xA5, 0x3C };
+        std::array<hal::byte, 2> in{};
+
+        // Exercise
+        f.spi.transfer({ out }, { in });
+
+        // Verify
+        // At 100 kHz, each half period is 5 ticks. A half may run 1 tick
+        // long, from the clock read that ends the wait.
+        constexpr hal::u64 half_ticks = 5;
+        auto const& edges = f.device.edge_ticks;
+        std::size_t short_halves = 0;
+        std::size_t long_periods = 0;
+        for (std::size_t i = 1; i < edges.size(); i++) {
+          if ((edges[i] - edges[i - 1]) < half_ticks) {
+            short_halves++;
+          }
+          if ((i >= 2) and
+              ((edges[i] - edges[i - 2]) > ((2 * half_ticks) + 1))) {
+            long_periods++;
+          }
+        }
+        expect(bytes{ 0xA5, 0x3C } == f.device.received)
+          << "mode" << std::to_underlying(mode);
+        expect(that % 0xC3 == in[0]) << "mode" << std::to_underlying(mode);
+        expect(that % 0x5A == in[1]) << "mode" << std::to_underlying(mode);
+        expect(that % 32 == edges.size()) << "mode" << std::to_underlying(mode);
+        expect(that % 0 == short_halves) << "mode" << std::to_underlying(mode);
+        expect(that % 0 == long_periods) << "mode" << std::to_underlying(mode);
+      }
+    };
 }
