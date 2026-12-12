@@ -51,9 +51,10 @@ namespace hal::inline v6 {
  * the pins are so slow that the bus runs at less than half its clock rate, long
  * transactions can time out, so set a clock rate the pins can keep up with.
  *
- * The processor does nothing else during a transaction, apart from
- * interrupts. An interrupt in the middle stretches the bus, which i2c allows,
- * but its time counts toward the transaction's slack.
+ * The processor busy-waits for the whole transaction, so only interrupts can
+ * run until it ends. An interrupt in the middle holds SCL where it is, which
+ * stretches the bus. i2c allows this, but the interrupt's time counts toward
+ * the transaction's slack.
  *
  * ```cpp
  * hal::bit_bang_i2c i2c(scl_pin, sda_pin, steady_clock, {

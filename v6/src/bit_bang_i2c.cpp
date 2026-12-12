@@ -68,10 +68,15 @@ bit_bang_i2c::bit_bang_i2c(hal::ref<hal::output_pin> p_scl,
 
 void bit_bang_i2c::wait(hal::u64 p_ticks)
 {
-  // Counting from the previous edge, rather than from now, keeps the pin
-  // calls since that edge inside the wait instead of adding to it. If they
-  // already took longer, the next edge goes out now and the count restarts
-  // from it, so no part of a period is ever shorter than its ticks.
+  // A part of the period lasts p_ticks from the previous edge. That covers
+  // the time the pin calls took to change the pins, plus the time remaining
+  // until the next edge, which this waits out. If the pin calls took longer
+  // than p_ticks, nothing is left to wait.
+  //
+  // It also sets up the next edge: m_edge becomes when the caller's next pin
+  // change goes out, p_ticks after the previous edge, or now if the pin calls
+  // ran late. The wait after that edge counts from it, so a late edge doesn't
+  // shorten the part that follows.
   m_edge = std::max(m_edge + p_ticks, m_steady_clock->uptime());
   while (m_steady_clock->uptime() < m_edge) {
     continue;
@@ -188,6 +193,8 @@ hal::byte bit_bang_i2c::read_byte(bool p_acknowledge)
   for (hal::u32 bit = 0; bit < 8; bit++) {
     value = (value << 1U) | hal::u32{ read_bit() };
   }
+  // Acknowledge is active low: SDA low acknowledges, SDA high doesn't
+  // (UM10204 section 3.1.6)
   write_bit(not p_acknowledge);
   return static_cast<hal::byte>(value);
 }
