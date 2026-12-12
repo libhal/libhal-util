@@ -233,42 +233,6 @@ private:
   std::size_t m_sent = 0;
 };
 
-/// One line of the bus as an output pin
-class bus_pin final : public hal::output_pin
-{
-public:
-  bus_pin(i2c_bus& p_bus, bool p_is_scl)
-    : m_bus(&p_bus)
-    , m_is_scl(p_is_scl)
-  {
-  }
-
-  hal::pin_settings settings{};
-
-private:
-  void driver_configure(hal::pin_settings const& p_settings) override
-  {
-    settings = p_settings;
-  }
-
-  bool driver_level() override
-  {
-    return m_is_scl ? m_bus->scl() : m_bus->sda();
-  }
-
-  void driver_level(bool p_high) override
-  {
-    if (m_is_scl) {
-      m_bus->scl(p_high);
-    } else {
-      m_bus->sda(p_high);
-    }
-  }
-
-  i2c_bus* m_bus;
-  bool m_is_scl;
-};
-
 /// A 1 MHz steady clock that ticks once every time it's read
 class ticking_clock final : public hal::steady_clock
 {
@@ -285,6 +249,75 @@ private:
   {
     return ticks++;
   }
+};
+
+/// One edge the controller drove on a line: when, and the new level
+struct edge
+{
+  hal::u64 ticks;
+  bool high;
+};
+
+/// One line of the bus as an output pin
+class bus_pin final : public hal::output_pin
+{
+public:
+  bus_pin(i2c_bus& p_bus, bool p_is_scl)
+    : m_bus(&p_bus)
+    , m_is_scl(p_is_scl)
+  {
+  }
+
+  /// Make every call take this many ticks of the clock, like a GPIO driver
+  /// that takes real time, and log the edges the controller drives
+  void slow_down(ticking_clock& p_clock, hal::u64 p_ticks_per_call)
+  {
+    m_clock = &p_clock;
+    m_ticks_per_call = p_ticks_per_call;
+  }
+
+  hal::pin_settings settings{};
+  /// Edges the controller drove, once `slow_down()` gives the pin a clock
+  std::vector<edge> edges;
+
+private:
+  void driver_configure(hal::pin_settings const& p_settings) override
+  {
+    settings = p_settings;
+  }
+
+  bool driver_level() override
+  {
+    take_time();
+    return m_is_scl ? m_bus->scl() : m_bus->sda();
+  }
+
+  void driver_level(bool p_high) override
+  {
+    take_time();
+    if (m_clock != nullptr and (m_high != p_high)) {
+      edges.push_back({ .ticks = m_clock->ticks, .high = p_high });
+    }
+    m_high = p_high;
+    if (m_is_scl) {
+      m_bus->scl(p_high);
+    } else {
+      m_bus->sda(p_high);
+    }
+  }
+
+  void take_time()
+  {
+    if (m_clock != nullptr) {
+      m_clock->ticks += m_ticks_per_call;
+    }
+  }
+
+  i2c_bus* m_bus;
+  ticking_clock* m_clock = nullptr;
+  hal::u64 m_ticks_per_call = 0;
+  bool m_is_scl;
+  bool m_high = true;
 };
 
 /// A bus, its pins and a clock, wired to a bit-bang i2c
@@ -504,5 +537,56 @@ int main()
     // 2 bytes of 9 clocks, plus a start and a stop, at 10 µs per clock
     auto const elapsed_us = clock.ticks - start;
     expect(that % elapsed_us >= ((2 * 9) + 2) * 10);
+  };
+
+  "slow pin calls fit inside each period instead of adding to it"_test = []() {
+    // Setup
+    i2c_bus bus;
+    bus_pin scl{ bus, true };
+    bus_pin sda{ bus, false };
+    ticking_clock clock;
+    // 1 µs per pin call, in a 10 µs period
+    scl.slow_down(clock, 1);
+    sda.slow_down(clock, 1);
+    hal::bit_bang_i2c i2c(scl, sda, clock, { .clock_rate = 100 * kHz });
+    scl.edges.clear();
+
+    // Exercise
+    std::array<hal::byte, 1> const out{ 0x5A };
+    hal::write(i2c, device_address, { out });
+
+    // Verify
+    // At 1 MHz, the 52% low and 48% high parts of 10 µs round up to 6 and 5
+    // ticks, an 11 tick period. A part may run 1 tick long, from the clock
+    // read that ends the wait.
+    constexpr hal::u64 low_ticks = 6;
+    constexpr hal::u64 high_ticks = 5;
+    constexpr hal::u64 period_ticks = low_ticks + high_ticks;
+    std::size_t short_parts = 0;
+    std::size_t long_periods = 0;
+    hal::u64 previous_rise = 0;
+    for (std::size_t i = 1; i < scl.edges.size(); i++) {
+      auto const& last = scl.edges[i - 1];
+      auto const& next = scl.edges[i];
+      auto const length = next.ticks - last.ticks;
+      if (length < (last.high ? high_ticks : low_ticks)) {
+        short_parts++;
+      }
+      if (next.high) {
+        if ((previous_rise != 0) and
+            ((next.ticks - previous_rise) > (period_ticks + 1))) {
+          long_periods++;
+        }
+        previous_rise = next.ticks;
+      }
+    }
+    expect(that % 1 == bus.seen.size());
+    expect(bytes{ 0x5A } == bus.seen[0].written);
+    // The fall after the start, a rise and a fall for each of 9 clocks per
+    // byte, then the rise before the stop
+    constexpr std::size_t scl_edge_count = 1 + (2 * 2 * 9) + 1;
+    expect(that % scl_edge_count == scl.edges.size());
+    expect(that % 0 == short_parts);
+    expect(that % 0 == long_periods);
   };
 }

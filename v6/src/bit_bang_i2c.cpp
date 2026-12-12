@@ -68,8 +68,12 @@ bit_bang_i2c::bit_bang_i2c(hal::ref<hal::output_pin> p_scl,
 
 void bit_bang_i2c::wait(hal::u64 p_ticks)
 {
-  auto const end = m_steady_clock->uptime() + p_ticks;
-  while (m_steady_clock->uptime() < end) {
+  // Counting from the previous edge, rather than from now, keeps the pin
+  // calls since that edge inside the wait instead of adding to it. If they
+  // already took longer, the next edge goes out now and the count restarts
+  // from it, so no part of a period is ever shorter than its ticks.
+  m_edge = std::max(m_edge + p_ticks, m_steady_clock->uptime());
+  while (m_steady_clock->uptime() < m_edge) {
     continue;
   }
 }
@@ -83,6 +87,9 @@ void bit_bang_i2c::release_bus()
 void bit_bang_i2c::release_scl()
 {
   m_scl->level(true);
+  if (m_scl->level()) {
+    return;
+  }
   // A device holding SCL low is stretching the clock (UM10204 section 3.1.9)
   while (not m_scl->level()) {
     if (m_steady_clock->uptime() >= m_deadline) {
@@ -90,6 +97,8 @@ void bit_bang_i2c::release_scl()
       throw hal::timed_out(this, m_progress);
     }
   }
+  // The high time counts from when SCL really rose
+  m_edge = m_steady_clock->uptime();
 }
 
 void bit_bang_i2c::start()
@@ -99,6 +108,7 @@ void bit_bang_i2c::start()
     throw hal::resource_unavailable_try_again(this);
   }
   // START: SDA falls while SCL is high
+  m_edge = m_steady_clock->uptime();
   m_sda->level(false);
   wait(m_high_ticks);
   m_scl->level(false);
@@ -110,12 +120,12 @@ void bit_bang_i2c::repeated_start()
   m_sda->level(true);
   wait(m_low_ticks);
   release_scl();
-  wait(m_high_ticks);
   // Another controller holding SDA low has the bus
   if (not m_sda->level()) {
     release_bus();
     throw hal::resource_unavailable_try_again(this);
   }
+  wait(m_high_ticks);
   m_sda->level(false);
   wait(m_high_ticks);
   m_scl->level(false);
@@ -140,13 +150,13 @@ void bit_bang_i2c::write_bit(bool p_bit)
   m_sda->level(p_bit);
   wait(m_low_ticks);
   release_scl();
-  wait(m_high_ticks);
   // Sending a 1 and reading a 0 means another controller is sending a 0 and
   // has won arbitration (UM10204 section 3.1.8)
   if (p_bit and not m_sda->level()) {
     release_bus();
     throw hal::resource_unavailable_try_again(this);
   }
+  wait(m_high_ticks);
   m_scl->level(false);
 }
 
@@ -155,8 +165,9 @@ bool bit_bang_i2c::read_bit()
   m_sda->level(true);
   wait(m_low_ticks);
   release_scl();
-  wait(m_high_ticks);
+  // The device set SDA before SCL rose, and holds it while SCL is high
   bool const bit = m_sda->level();
+  wait(m_high_ticks);
   m_scl->level(false);
   return bit;
 }

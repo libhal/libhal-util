@@ -38,9 +38,11 @@ namespace hal::inline v6 {
  * The bus runs at or below the clock rate in `hal::i2c_settings`. SCL is low
  * for 52% of each period and high for 48%, which meets the minimum low and
  * high times of standard mode, fast mode and fast mode plus. Each part is
- * rounded up to whole ticks of the steady clock, and the pin calls add their
- * own time on top. So pick a steady clock much faster than the bus: at least
- * 20 times the clock rate keeps the rounding under 10%.
+ * rounded up to whole ticks of the steady clock, so pick a steady clock much
+ * faster than the bus: at least 20 times the clock rate keeps the rounding
+ * under 10%. Each part is counted from when the previous edge was due, so the
+ * time the pin calls take falls inside it. A part runs long only when the pin
+ * calls alone take longer than it.
  *
  * The driver follows `hal::i2c`'s rules for every failure. It throws
  * `hal::resource_unavailable_try_again` if SCL or SDA is low when a
@@ -95,7 +97,7 @@ private:
                           mem::scatter_span<hal::byte const> p_data_out,
                           mem::scatter_span<hal::byte> p_data_in) override;
 
-  /// Busy-wait for at least this many steady clock ticks
+  /// Busy-wait until this many steady clock ticks after the previous edge
   void wait(hal::u64 p_ticks);
   /// Release SCL and wait for it to go high, while a device stretches it
   void release_scl();
@@ -127,6 +129,8 @@ private:
   hal::u64 m_slack_ticks;
   /// When the current transaction runs out of time, in steady clock ticks
   hal::u64 m_deadline = 0;
+  /// When the latest edge was due, in steady clock ticks
+  hal::u64 m_edge = 0;
   /// Bytes the current transaction has transferred, for exceptions
   hal::u32 m_progress = 0;
 };
