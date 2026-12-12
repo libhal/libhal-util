@@ -51,17 +51,24 @@ bit_bang_i2c::bit_bang_i2c(hal::ref<hal::output_pin> p_scl,
     m_steady_clock->frequency().numerical_value_in(hal::hertz::unit);
   hal::u64 const bus_hz =
     p_settings.clock_rate.numerical_value_in(hal::hertz::unit);
-  // Rounding up keeps each half period at least as long as the clock rate's,
-  // so the bus never runs faster than asked.
-  m_half_period_ticks = hal::divide<hal::rounding::ceil, hal::u64>(
-    { .num = clock_hz, .den = 2 * bus_hz });
+  // SCL is low for 52% of each period and high for 48%. That meets the
+  // minimum low and high times of standard mode (4.7 µs and 4.0 µs of 10 µs),
+  // fast mode (1.3 µs and 0.6 µs of 2.5 µs) and fast mode plus (0.5 µs and
+  // 0.26 µs of 1 µs). Rounding up to whole ticks keeps each part at least that
+  // long, so the bus never runs faster than asked.
+  constexpr hal::u64 low_percent = 52;
+  constexpr hal::u64 high_percent = 100 - low_percent;
+  m_low_ticks = hal::divide<hal::rounding::ceil, hal::u64>(
+    { .num = clock_hz * low_percent, .den = bus_hz * 100 });
+  m_high_ticks = hal::divide<hal::rounding::ceil, hal::u64>(
+    { .num = clock_hz * high_percent, .den = bus_hz * 100 });
   m_slack_ticks =
     hal::deadline_ticks(m_steady_clock->frequency(), p_settings.slack);
 }
 
-void bit_bang_i2c::wait_half_period()
+void bit_bang_i2c::wait(hal::u64 p_ticks)
 {
-  auto const end = m_steady_clock->uptime() + m_half_period_ticks;
+  auto const end = m_steady_clock->uptime() + p_ticks;
   while (m_steady_clock->uptime() < end) {
     continue;
   }
@@ -93,46 +100,47 @@ void bit_bang_i2c::start()
   }
   // START: SDA falls while SCL is high
   m_sda->level(false);
-  wait_half_period();
+  wait(m_high_ticks);
   m_scl->level(false);
-  wait_half_period();
+  wait(m_low_ticks);
 }
 
 void bit_bang_i2c::repeated_start()
 {
   m_sda->level(true);
-  wait_half_period();
+  wait(m_low_ticks);
   release_scl();
-  wait_half_period();
+  wait(m_high_ticks);
   // Another controller holding SDA low has the bus
   if (not m_sda->level()) {
     release_bus();
     throw hal::resource_unavailable_try_again(this);
   }
   m_sda->level(false);
-  wait_half_period();
+  wait(m_high_ticks);
   m_scl->level(false);
-  wait_half_period();
+  wait(m_low_ticks);
 }
 
 void bit_bang_i2c::stop()
 {
   m_sda->level(false);
-  wait_half_period();
+  wait(m_low_ticks);
   release_scl();
-  wait_half_period();
-  // STOP: SDA rises while SCL is high
+  wait(m_high_ticks);
+  // STOP: SDA rises while SCL is high. Then the bus stays free for at least
+  // the low time before the next start, as the bus free time requires.
   m_sda->level(true);
-  wait_half_period();
+  wait(m_low_ticks);
 }
 
 void bit_bang_i2c::write_bit(bool p_bit)
 {
   // SDA changes only while SCL is low (UM10204 section 3.1.3)
   m_sda->level(p_bit);
-  wait_half_period();
+  wait(m_low_ticks);
   release_scl();
-  wait_half_period();
+  wait(m_high_ticks);
   // Sending a 1 and reading a 0 means another controller is sending a 0 and
   // has won arbitration (UM10204 section 3.1.8)
   if (p_bit and not m_sda->level()) {
@@ -145,9 +153,9 @@ void bit_bang_i2c::write_bit(bool p_bit)
 bool bit_bang_i2c::read_bit()
 {
   m_sda->level(true);
-  wait_half_period();
+  wait(m_low_ticks);
   release_scl();
-  wait_half_period();
+  wait(m_high_ticks);
   bool const bit = m_sda->level();
   m_scl->level(false);
   return bit;
@@ -186,7 +194,8 @@ void bit_bang_i2c::driver_transaction(
   // the slack, counted from now
   auto const clocks =
     hal::i2c_transaction_clocks(p_data_out.length(), p_data_in.length());
-  auto const limit = (2 * clocks * 2 * m_half_period_ticks) + m_slack_ticks;
+  auto const period_ticks = m_low_ticks + m_high_ticks;
+  auto const limit = (2 * clocks * period_ticks) + m_slack_ticks;
   auto const now = m_steady_clock->uptime();
   auto const max_ticks = std::numeric_limits<hal::u64>::max();
   m_deadline = (limit > (max_ticks - now)) ? max_ticks : (now + limit);

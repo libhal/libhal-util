@@ -32,21 +32,22 @@ namespace hal::inline v6 {
  * SCL and SDA are output pins in open-drain mode with pull-ups. The driver
  * reads each pin back to see what the bus is doing, so an output pin's
  * `level()` must report the pin's real state, as it does in open-drain mode.
- * Each half of an SCL period is timed by busy-waiting on a steady clock.
+ * The low and high parts of each SCL period are timed by busy-waiting on a
+ * steady clock.
  *
- * The bus runs at or below the clock rate in `hal::i2c_settings`. Each half
- * period lasts at least half the clock rate's period, rounded up to whole
- * ticks of the steady clock, and the pin calls add their own time on top. So
- * pick a steady clock much faster than the bus: at least 20 times the clock
- * rate keeps the rounding under 10%.
+ * The bus runs at or below the clock rate in `hal::i2c_settings`. SCL is low
+ * for 52% of each period and high for 48%, which meets the minimum low and
+ * high times of standard mode, fast mode and fast mode plus. Each part is
+ * rounded up to whole ticks of the steady clock, and the pin calls add their
+ * own time on top. So pick a steady clock much faster than the bus: at least
+ * 20 times the clock rate keeps the rounding under 10%.
  *
  * The driver follows `hal::i2c`'s rules for every failure. It throws
  * `hal::resource_unavailable_try_again` if SCL or SDA is low when a
  * transaction starts, or if it loses arbitration: it sent a 1 and read a 0.
- * The time limit counts in half periods of the bus, not in the bus's real
- * pace. If the pins are so slow that the bus runs at less than half its clock
- * rate, long transactions can time out, so set a clock rate the pins can keep
- * up with.
+ * The time limit counts in the bus's nominal periods, not in its real pace. If
+ * the pins are so slow that the bus runs at less than half its clock rate, long
+ * transactions can time out, so set a clock rate the pins can keep up with.
  *
  * The processor does nothing else during a transaction, apart from
  * interrupts. An interrupt in the middle stretches the bus, which i2c allows,
@@ -71,7 +72,7 @@ public:
    * @pre `p_settings.clock_rate` is above 0 Hz.
    * @param p_scl - the clock pin. It must outlive the bus.
    * @param p_sda - the data pin. It must outlive the bus.
-   * @param p_steady_clock - the clock that times each half period. It must
+   * @param p_steady_clock - the clock that times each SCL period. It must
    * outlive the bus.
    * @param p_settings - the bus's clock rate and slack
    * @throws hal::operation_not_supported - if a pin can't be configured as
@@ -94,8 +95,8 @@ private:
                           mem::scatter_span<hal::byte const> p_data_out,
                           mem::scatter_span<hal::byte> p_data_in) override;
 
-  /// Wait for half an SCL period
-  void wait_half_period();
+  /// Busy-wait for at least this many steady clock ticks
+  void wait(hal::u64 p_ticks);
   /// Release SCL and wait for it to go high, while a device stretches it
   void release_scl();
   /// Release both lines, so a failed transaction doesn't hold the bus
@@ -118,8 +119,10 @@ private:
   hal::ref<hal::output_pin> m_scl;
   hal::ref<hal::output_pin> m_sda;
   hal::ref<hal::steady_clock> m_steady_clock;
-  /// Steady clock ticks in half an SCL period, rounded up
-  hal::u64 m_half_period_ticks;
+  /// Steady clock ticks SCL stays low in each period, rounded up
+  hal::u64 m_low_ticks;
+  /// Steady clock ticks SCL stays high in each period, rounded up
+  hal::u64 m_high_ticks;
   /// Steady clock ticks in the slack, rounded up
   hal::u64 m_slack_ticks;
   /// When the current transaction runs out of time, in steady clock ticks
