@@ -545,11 +545,16 @@ export constexpr auto bit_extract(bit_mask p_field,
  * @return the field's value, as the signed type the same size as `T`
  */
 export template<std::size_t Width, std::unsigned_integral T>
-  requires((Width >= 1) and (Width <= std::numeric_limits<T>::digits))
 [[nodiscard]] constexpr std::make_signed_t<T> sign_extend(T p_value)
 {
+  constexpr std::size_t digits = std::numeric_limits<T>::digits;
+  static_assert(Width >= 1, "sign_extend() needs a field at least 1 bit wide");
+  static_assert(Width <= digits,
+                "sign_extend()'s field is wider than the value that holds it");
   using signed_t = std::make_signed_t<T>;
-  constexpr auto unused_bits = std::numeric_limits<T>::digits - Width;
+  // Zero when a static_assert above fails, so its message is the only error.
+  constexpr std::size_t unused_bits =
+    ((Width >= 1) and (Width <= digits)) ? (digits - Width) : 0;
   // Move the field's sign bit to the top of T. The cast back to T undoes
   // integer promotion, which widens types smaller than int.
   auto const top =
