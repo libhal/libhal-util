@@ -18,6 +18,8 @@ Interface utilities
      - :doc:`CAN <can>`, :doc:`Serial <serial>`
    * - Timing and events
      - :doc:`Steady clock <steady_clock>`, :doc:`Interrupts <interrupts>`
+   * - Drivers on the fly
+     - :doc:`Lambda adapters <lambda>`
    * - Stand-ins
      - :doc:`Inert drivers <inert>`
 
@@ -47,6 +49,7 @@ General utilities
    i2c
    inert
    interrupts
+   lambda
    serial
    spi
    steady_clock
