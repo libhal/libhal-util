@@ -23,6 +23,7 @@ export import :can;
 export import :comparison;
 export import :enumeration;
 export import :i2c;
+export import :inert;
 export import :interrupts;
 export import :math;
 export import :overflow_counter;
