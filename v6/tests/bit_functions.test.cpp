@@ -539,6 +539,62 @@ void bit_mask_shift_test()
   };
 }
 
+void sign_extend_test()
+{
+  using namespace boost::ut;
+
+  "hal::sign_extend() keeps positive values"_test = []() {
+    expect(that % 7 == hal::sign_extend<4>(std::uint8_t{ 0b0111 }));
+    expect(that % 2'047 == hal::sign_extend<12>(std::uint16_t{ 0x7FF }));
+    expect(that % 0 == hal::sign_extend<12>(std::uint16_t{ 0 }));
+  };
+
+  "hal::sign_extend() extends negative values"_test = []() {
+    expect(that % -8 == hal::sign_extend<4>(std::uint8_t{ 0b1000 }));
+    expect(that % -1 == hal::sign_extend<4>(std::uint8_t{ 0b1111 }));
+    // Types smaller than int are promoted before shifting.
+    expect(that % -2'048 == hal::sign_extend<12>(std::uint16_t{ 0x800 }));
+    expect(that % -1 == hal::sign_extend<24>(std::uint32_t{ 0xFF'FFFF }));
+  };
+
+  "hal::sign_extend() ignores bits above the field"_test = []() {
+    expect(that % 7 == hal::sign_extend<4>(std::uint8_t{ 0xF7 }));
+    expect(that % -8 == hal::sign_extend<4>(std::uint8_t{ 0x58 }));
+  };
+
+  "hal::sign_extend() handles a 1-bit field"_test = []() {
+    expect(that % 0 == hal::sign_extend<1>(std::uint32_t{ 0 }));
+    expect(that % -1 == hal::sign_extend<1>(std::uint32_t{ 1 }));
+  };
+
+  "hal::sign_extend() handles a field as wide as the type"_test = []() {
+    expect(that % -1 == hal::sign_extend<32>(std::uint32_t{ 0xFFFF'FFFF }));
+    expect(that % std::numeric_limits<std::int64_t>::min() ==
+           hal::sign_extend<64>(std::uint64_t{ 1 } << 63U));
+  };
+
+  "hal::sign_extend() reaches both ends of a 56-bit field"_test = []() {
+    constexpr auto sign_bit = std::uint64_t{ 1 } << 55U;
+    expect(that % static_cast<std::int64_t>(sign_bit - 1U) ==
+           hal::sign_extend<56>(sign_bit - 1U));
+    expect(that % -static_cast<std::int64_t>(sign_bit) ==
+           hal::sign_extend<56>(sign_bit));
+    // -36,000, as 7 bytes
+    expect(that % -36'000 ==
+           hal::sign_extend<56>(std::uint64_t{ 0xFF'FFFF'FFFF'7360 }));
+  };
+
+  "hal::sign_extend() returns the signed type of its input"_test = []() {
+    static_assert(
+      std::is_same_v<std::int8_t,
+                     decltype(hal::sign_extend<4>(std::uint8_t{}))>);
+    static_assert(
+      std::is_same_v<std::int64_t,
+                     decltype(hal::sign_extend<56>(std::uint64_t{}))>);
+    static_assert(hal::sign_extend<4>(std::uint8_t{ 0b1000 }) == -8);
+  };
+}
+
 }  // namespace
 
 int main()
@@ -549,4 +605,5 @@ int main()
   bit_set_test();
   bit_toggle_test();
   bit_mask_shift_test();
+  sign_extend_test();
 }

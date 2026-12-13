@@ -525,6 +525,48 @@ export constexpr auto bit_extract(bit_mask p_field,
 
 /**
  * @ingroup Bit
+ * @brief Read the low `Width` bits of an unsigned value as a two's complement
+ * number
+ *
+ * Devices often send signed values narrower than any integer type, such as a
+ * 12-bit reading in a 16-bit register. This copies the field's top bit, its
+ * sign, into every bit above it.
+ *
+ * USAGE:
+ *
+ *     // A signed 12-bit reading in bits 4 to 15
+ *     static constexpr auto reading = hal::bit_mask::from<4, 15>();
+ *     std::int16_t const value =
+ *       hal::sign_extend<12>(hal::bit_extract<reading>(register_value));
+ *
+ * @tparam Width - the field's width in bits, from 1 to the width of `T`
+ * @param p_value - the field, in the low `Width` bits. Higher bits are
+ * ignored.
+ * @return the field's value, as the signed type the same size as `T`
+ */
+export template<std::size_t Width, std::unsigned_integral T>
+[[nodiscard]] constexpr std::make_signed_t<T> sign_extend(T p_value)
+{
+  constexpr std::size_t digits = std::numeric_limits<T>::digits;
+  static_assert(Width >= 1, "sign_extend() needs a field at least 1 bit wide");
+  static_assert(Width <= digits,
+                "sign_extend()'s field is wider than the value that holds it");
+  using signed_t = std::make_signed_t<T>;
+  // Zero when a static_assert above fails, so its message is the only error.
+  constexpr std::size_t unused_bits =
+    ((Width >= 1) and (Width <= digits)) ? (digits - Width) : 0;
+  // Move the field's sign bit to the top of T. The cast back to T undoes
+  // integer promotion, which widens types smaller than int.
+  auto const top =
+    static_cast<signed_t>(static_cast<T>(p_value << unused_bits));
+  // C++20 defines a right shift of a negative value as arithmetic, which
+  // copies the sign bit down.
+  // NOLINTNEXTLINE(bugprone-signed-bitwise)
+  return static_cast<signed_t>(top >> unused_bits);
+}
+
+/**
+ * @ingroup Bit
  * @brief A class for representing a value as a sequence of bits.
  *
  * This class provides a flexible way to manipulate and work with bit-level
