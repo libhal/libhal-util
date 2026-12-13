@@ -17,6 +17,7 @@ export module hal.util;
 export import :as_bytes;
 export import :bit;
 export import :bit_bang_i2c;
+export import :bit_bang_spi;
 export import :busy_scope;
 export import :can;
 export import :comparison;

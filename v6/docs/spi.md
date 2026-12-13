@@ -1,5 +1,8 @@
 # spi
 
+```{doxygenclass} hal::bit_bang_spi
+```
+
 ```{doxygenfunction} hal::write(spi_channel &p_spi, mem::scatter_span< hal::byte const > p_data_out)
 ```
 
