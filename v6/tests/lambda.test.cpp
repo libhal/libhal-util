@@ -17,6 +17,7 @@
 import std;
 import hal;
 import hal.util;
+import scatter_span;
 
 namespace {
 
@@ -95,6 +96,34 @@ void lambda_adc_test()
 void lambda_output_test()
 {
   using namespace boost::ut;
+
+  "lambda_i2c passes each transaction to the callable"_test = [] {
+    // Setup
+    hal::byte address = 0;
+    hal::usize bytes_out = 0;
+    hal::lambda_i2c inner([&](hal::byte p_address,
+                              mem::scatter_span<hal::byte const> p_data_out,
+                              mem::scatter_span<hal::byte> p_data_in) {
+      address = p_address;
+      bytes_out = static_cast<hal::usize>(std::ranges::distance(p_data_out));
+      for (auto& byte : p_data_in) {
+        byte = 0xA5;
+      }
+    });
+    hal::i2c& bus = inner;
+    std::array<hal::byte, 2> const command{ 0x01, 0x02 };
+    std::array<hal::byte, 3> reply{};
+    mem::scatter_array<hal::byte const, 1> out{ command };
+    mem::scatter_array<hal::byte, 1> in{ reply };
+
+    // Exercise
+    bus.transaction(0x42, out, in);
+
+    // Verify
+    expect(that % 0x42 == address);
+    expect(that % 2 == bytes_out);
+    expect(std::ranges::all_of(reply, [](hal::byte p) { return p == 0xA5; }));
+  };
 
   "lambda_motor passes the power to the callable"_test = [] {
     // Setup

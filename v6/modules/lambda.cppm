@@ -17,6 +17,7 @@ export module hal.util:lambda;
 import std;
 
 import hal;
+import scatter_span;
 
 /**
  * @defgroup LambdaAdapters Lambda adapters
@@ -128,6 +129,49 @@ private:
   }
 
   Read m_read;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::i2c` whose `transaction()` calls a callable
+ *
+ * ```cpp
+ * hal::lambda_i2c bus([](hal::byte p_address,
+ *                        mem::scatter_span<hal::byte const> p_data_out,
+ *                        mem::scatter_span<hal::byte> p_data_in) {
+ *   // Hand each span to the vendor's I2C calls here, and turn their error
+ *   // codes into hal:: exceptions.
+ * });
+ * ```
+ *
+ * @tparam Transaction - callable as `void(hal::byte,
+ * mem::scatter_span<hal::byte const>, mem::scatter_span<hal::byte>)`
+ */
+export template<class Transaction>
+  requires hal::callable<Transaction,
+                         void(hal::byte,
+                              mem::scatter_span<hal::byte const>,
+                              mem::scatter_span<hal::byte>)>
+class lambda_i2c final : public hal::i2c
+{
+public:
+  /**
+   * @param p_transaction - called by every `transaction()`
+   */
+  constexpr explicit lambda_i2c(Transaction p_transaction)
+    : m_transaction(std::move(p_transaction))
+  {
+  }
+
+private:
+  void driver_transaction(hal::byte p_address,
+                          mem::scatter_span<hal::byte const> p_data_out,
+                          mem::scatter_span<hal::byte> p_data_in) override
+  {
+    m_transaction(p_address, p_data_out, p_data_in);
+  }
+
+  Transaction m_transaction;
 };
 
 /**
