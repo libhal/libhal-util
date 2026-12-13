@@ -45,12 +45,13 @@ namespace hal::inline v6 {
  * those calls take longer than the part itself.
  *
  * The bus can't run faster than the driver's own work allows. Each bit makes
- * up to nine virtual calls: three pin writes, two pin reads and four
- * `uptime()` calls. For example, on an STM32F103 at 72 MHz, each call takes
- * about 35 cycles and a bit takes about 426 cycles in all, so the bus tops out
- * near 170 kHz. Asking for fast mode's 400 kHz there gives about 170 kHz. The
- * low and high times still meet their minimums; the bus is only slower than
- * asked. On processors like this, use 100 kHz, and measure the real rate.
+ * at least seven virtual calls: three pin writes, two pin reads and two
+ * `uptime()` calls, plus more `uptime()` calls while it waits. For example,
+ * on an STM32F103 at 72 MHz, each call takes about 35 cycles and a bit takes
+ * about 400 cycles in all, so the bus tops out near 180 kHz. Asking for fast
+ * mode's 400 kHz there gives about 180 kHz. The low and high times still meet
+ * their minimums; the bus is only slower than asked. On processors like this,
+ * use 100 kHz, and measure the real rate.
  *
  * The driver follows `hal::i2c`'s rules for every failure. It throws
  * `hal::resource_unavailable_try_again` if SCL or SDA is low when a
