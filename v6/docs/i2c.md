@@ -6,6 +6,9 @@
 ```{doxygenclass} hal::thread_safe_i2c_base
 ```
 
+```{doxygenclass} hal::bit_bang_i2c
+```
+
 ```{doxygenconcept} hal::i2c_rated_device
 ```
 

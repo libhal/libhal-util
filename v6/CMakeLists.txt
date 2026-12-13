@@ -28,6 +28,7 @@ libhal_add_library(util
         modules/hal.util.cppm
         modules/as_bytes.cppm
         modules/bit.cppm
+        modules/bit_bang_i2c.cppm
         modules/bit_ranges.cppm
         modules/busy_scope.cppm
         modules/can.cppm
@@ -43,6 +44,8 @@ libhal_add_library(util
         modules/steady_clock.cppm
         modules/to_array.cppm
         modules/units.cppm
+    SOURCES
+        src/bit_bang_i2c.cpp
 )
 
 target_link_libraries(util
@@ -57,6 +60,7 @@ libhal_add_tests(util
         main
         as_bytes
         bit
+        bit_bang_i2c
         bit_functions
         bit_ranges
         busy_scope
