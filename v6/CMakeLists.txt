@@ -36,6 +36,7 @@ libhal_add_library(util
         modules/comparison.cppm
         modules/enum.cppm
         modules/i2c.cppm
+        modules/inert.cppm
         modules/interrupts.cppm
         modules/math.cppm
         modules/overflow_counter.cppm
@@ -70,6 +71,7 @@ libhal_add_tests(util
         can
         enum
         i2c
+        inert
         interrupts
         math
         overflow_counter

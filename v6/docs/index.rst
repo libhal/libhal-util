@@ -18,6 +18,8 @@ Interface utilities
      - :doc:`CAN <can>`, :doc:`Serial <serial>`
    * - Timing and events
      - :doc:`Steady clock <steady_clock>`, :doc:`Interrupts <interrupts>`
+   * - Stand-ins
+     - :doc:`Inert drivers <inert>`
 
 General utilities
 -----------------
@@ -43,6 +45,7 @@ General utilities
 
    can
    i2c
+   inert
    interrupts
    serial
    spi
