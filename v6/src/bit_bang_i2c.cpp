@@ -70,14 +70,25 @@ void bit_bang_i2c::wait(hal::u64 p_ticks)
 {
   // A part of the period lasts p_ticks from the previous edge. That covers
   // the time the pin calls took to change the pins, plus the time remaining
-  // until the next edge, which this waits out. If the pin calls took longer
-  // than p_ticks, nothing is left to wait.
+  // until the next edge, which this waits out.
   //
   // It also sets up the next edge: m_edge becomes when the caller's next pin
   // change goes out, p_ticks after the previous edge, or now if the pin calls
   // ran late. The wait after that edge counts from it, so a late edge doesn't
   // shorten the part that follows.
-  m_edge = std::max(m_edge + p_ticks, m_steady_clock->uptime());
+  auto const due = m_edge + p_ticks;
+  auto const now = m_steady_clock->uptime();
+  if (now >= due) {
+    // The pin calls ran late, so the driver is slow, not the bus. The
+    // deadline moves back by as much, so the time limit counts only the
+    // bus's own time and the time devices hold SCL low.
+    auto const late = now - due;
+    auto const room = std::numeric_limits<hal::u64>::max() - m_deadline;
+    m_deadline += std::min(late, room);
+    m_edge = now;
+    return;
+  }
+  m_edge = due;
   while (m_steady_clock->uptime() < m_edge) {
     continue;
   }

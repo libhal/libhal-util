@@ -50,21 +50,20 @@ namespace hal::inline v6 {
  * about 35 cycles and a bit takes about 426 cycles in all, so the bus tops out
  * near 170 kHz. Asking for fast mode's 400 kHz there gives about 170 kHz. The
  * low and high times still meet their minimums; the bus is only slower than
- * asked.
+ * asked. On processors like this, use 100 kHz, and measure the real rate.
  *
  * The driver follows `hal::i2c`'s rules for every failure. It throws
  * `hal::resource_unavailable_try_again` if SCL or SDA is low when a
  * transaction starts, or if it loses arbitration: it sent a 1 and read a 0.
- * The time limit counts in the bus's nominal periods, not in its real pace. If
- * the bus runs at less than half its clock rate, long transactions can time
- * out. In the STM32F103 example at 400 kHz, transactions longer than about 125
- * bytes time out with the default 1 ms slack. Set a clock rate the driver can
- * keep up with, or raise the slack.
+ * The time limit counts only the bus's own time and the time devices hold SCL
+ * low. When the driver runs late, because its calls are slow or an interrupt
+ * ran, the deadline moves back by as much. So a slow processor or slow pins
+ * never cause `hal::timed_out`; only a device holding SCL low does.
  *
  * The processor busy-waits for the whole transaction, so only interrupts can
  * run until it ends. An interrupt in the middle holds SCL where it is, which
- * stretches the bus. i2c allows this, but the interrupt's time counts toward
- * the transaction's slack.
+ * stretches the bus. i2c allows this. Its time counts toward the time limit
+ * only if it runs while a device is holding SCL low.
  *
  * ```cpp
  * hal::bit_bang_i2c i2c(scl_pin, sda_pin, steady_clock, {
@@ -108,7 +107,8 @@ private:
                           mem::scatter_span<hal::byte const> p_data_out,
                           mem::scatter_span<hal::byte> p_data_in) override;
 
-  /// Busy-wait until this many steady clock ticks after the previous edge
+  /// Busy-wait until this many steady clock ticks after the previous edge;
+  /// if that's already past, move the deadline back by how late it is
   void wait(hal::u64 p_ticks);
   /// Release SCL and wait for it to go high, while a device stretches it
   void release_scl();
@@ -138,9 +138,11 @@ private:
   hal::u64 m_high_ticks;
   /// Steady clock ticks in the slack, rounded up
   hal::u64 m_slack_ticks;
-  /// When the current transaction runs out of time, in steady clock ticks
+  /// When the current transaction runs out of time, in steady clock ticks;
+  /// moves back whenever the driver runs late
   hal::u64 m_deadline = 0;
-  /// When the latest edge was due, in steady clock ticks
+  /// When the latest edge was due, or went out if it was late, in steady
+  /// clock ticks
   hal::u64 m_edge = 0;
   /// Bytes the current transaction has transferred, for exceptions
   hal::u32 m_progress = 0;

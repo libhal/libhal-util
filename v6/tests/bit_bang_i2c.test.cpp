@@ -56,6 +56,8 @@ public:
   /// Reads of SCL, during a transaction, that come back low while the device
   /// stretches the clock
   std::size_t stretch_reads = 0;
+  /// The device starts stretching only once SCL has risen this many times
+  std::size_t stretch_from_rise = 0;
   /// Something outside the controller holds SDA low, like another controller
   bool sda_held_low = false;
   /// Hold SDA low from the next start condition on, like another controller
@@ -70,6 +72,7 @@ public:
     bool const falling = not p_high and m_controller_scl;
     m_controller_scl = p_high;
     if (rising) {
+      m_rises++;
       on_scl_rise();
     } else if (falling) {
       on_scl_fall();
@@ -79,7 +82,8 @@ public:
   bool scl()
   {
     // A device only stretches the clock during a transaction
-    if (m_controller_scl and stretch_reads > 0 and m_state != state::idle) {
+    if (m_controller_scl and stretch_reads > 0 and m_state != state::idle and
+        m_rises >= stretch_from_rise) {
       stretch_reads--;
       return false;
     }
@@ -231,6 +235,7 @@ private:
   hal::u32 m_bits = 0;
   hal::byte m_shift = 0;
   std::size_t m_sent = 0;
+  std::size_t m_rises = 0;
 };
 
 /// A 1 MHz steady clock that ticks once every time it's read
@@ -588,5 +593,53 @@ int main()
     expect(that % scl_edge_count == scl.edges.size());
     expect(that % 0 == short_parts);
     expect(that % 0 == long_periods);
+  };
+
+  "slow pin calls don't count toward the time limit"_test = []() {
+    // Setup
+    i2c_bus bus;
+    bus_pin scl{ bus, true };
+    bus_pin sda{ bus, false };
+    ticking_clock clock;
+    // 20 µs per pin call, in a 10 µs period, so the bus runs at about a tenth
+    // of its clock rate. Writing 3 bytes is 38 clocks, so the time limit in
+    // nominal periods is 2 × 38 × 11 µs + 1 ms = 1,836 µs. By the 30th clock
+    // the slow bus is well past that, where the device stretches briefly.
+    scl.slow_down(clock, 20);
+    sda.slow_down(clock, 20);
+    hal::bit_bang_i2c i2c(scl, sda, clock, { .clock_rate = 100 * kHz });
+    bus.stretch_from_rise = 30;
+    bus.stretch_reads = 5;
+    auto const start = clock.ticks;
+
+    // Exercise
+    std::array<hal::byte, 3> const out{ 0x5A, 0xA5, 0x3C };
+    hal::write(i2c, device_address, { out });
+
+    // Verify
+    expect(that % (clock.ticks - start) > 1'836);
+    expect(that % 0 == bus.stretch_reads);
+    expect(that % 1 == bus.seen.size());
+    expect(bytes{ 0x5A, 0xA5, 0x3C } == bus.seen[0].written);
+  };
+
+  "a device holding SCL low still times out with slow pin calls"_test = []() {
+    // Setup
+    i2c_bus bus;
+    bus_pin scl{ bus, true };
+    bus_pin sda{ bus, false };
+    ticking_clock clock;
+    scl.slow_down(clock, 20);
+    sda.slow_down(clock, 20);
+    hal::bit_bang_i2c i2c(scl, sda, clock, { .clock_rate = 100 * kHz });
+    bus.stretch_reads = 1'000'000;
+
+    // Exercise + Verify
+    expect(throws<hal::timed_out>([&i2c]() {
+      std::array<hal::byte, 1> const out{ 0x00 };
+      hal::write(i2c, device_address, { out });
+    }));
+    expect(bus.controller_released_both());
+    expect(that % bus.stretch_reads > 0);
   };
 }
