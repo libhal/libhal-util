@@ -165,7 +165,8 @@ export [[nodiscard]] bool probe(hal::i2c& p_i2c, hal::byte p_address)
  * @brief Set of I2C transaction operations
  *
  */
-export enum class i2c_operation : u8 {
+export enum class i2c_operation : u8
+{
   /// Denotes an i2c write operation
   write = 0,
   /// Denotes an i2c read operation
@@ -182,7 +183,7 @@ export enum class i2c_operation : u8 {
  */
 export [[nodiscard]] inline hal::byte to_8_bit_address(
   hal::byte p_address,
-  i2c_operation p_operation) noexcept
+  i2c_operation p_operation)
 {
   auto v8bit_address = static_cast<hal::byte>(p_address << 1U);
   v8bit_address |= hal::value(p_operation);

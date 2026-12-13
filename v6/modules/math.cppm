@@ -71,7 +71,7 @@ export template<typename T>
  * @return T - positive representation of the integer
  */
 export template<typename T>
-[[nodiscard]] constexpr T absolute_value(T p_value) noexcept
+[[nodiscard]] constexpr T absolute_value(T p_value)
 {
   if constexpr (std::is_unsigned_v<T>) {
     return p_value;
