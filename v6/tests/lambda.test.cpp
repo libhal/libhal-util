@@ -71,6 +71,20 @@ void lambda_adc_test()
     expect(that % 0xABC0 == sample);
   };
 
+  "lambda_dac16 passes the level to the callable"_test = [] {
+    // Setup
+    hal::u16 written = 0;
+    hal::lambda_dac16 inner(
+      [&written](hal::upercent16 p_level) { written = p_level.value(); });
+    hal::dac16& dac = inner;
+
+    // Exercise
+    dac.write(hal::upercent16(hal::u16{ 0xC000 }));
+
+    // Verify
+    expect(that % 0xC000 == written);
+  };
+
   "lambda_adc24 saturates values above 24 bits"_test = [] {
     // Setup
     hal::u32 level = 0x12'3456;
@@ -226,6 +240,147 @@ void lambda_sensor_test()
     expect(that % 1 == scale.revolutions);
   };
 }
+
+void lambda_multi_function_test()
+{
+  using namespace boost::ut;
+
+  "lambda_input_pin calls configure and level"_test = [] {
+    // Setup
+    hal::pin_settings configured{};
+    bool high = true;
+    hal::lambda_input_pin inner(hal::input_pin_lambdas{
+      .configure =
+        [&configured](hal::pin_settings const& p_settings) {
+          configured = p_settings;
+        },
+      .level = [&high] { return high; },
+    });
+    hal::input_pin& pin = inner;
+
+    // Exercise
+    pin.configure({ .resistor = hal::pin_resistor::pull_down });
+    auto const first = pin.level();
+    high = false;
+    auto const second = pin.level();
+
+    // Verify
+    expect(hal::pin_resistor::pull_down == configured.resistor);
+    expect(that % true == first);
+    expect(that % false == second);
+  };
+
+  "lambda_output_pin sets and reads back the level"_test = [] {
+    // Setup
+    bool high = false;
+    hal::lambda_output_pin inner(hal::output_pin_lambdas{
+      .configure = [](hal::pin_settings const&) {},
+      .level = [&high](bool p_high) { high = p_high; },
+      .read_level = [&high] { return high; },
+    });
+    hal::output_pin& pin = inner;
+
+    // Exercise
+    pin.level(true);
+    auto const after_high = pin.level();
+    pin.level(false);
+    auto const after_low = pin.level();
+
+    // Verify
+    expect(that % true == after_high);
+    expect(that % false == after_low);
+  };
+
+  "lambda_steady_clock reports frequency and uptime"_test = [] {
+    // Setup
+    hal::lambda_steady_clock inner(hal::steady_clock_lambdas{
+      .frequency = [] { return hal::hertz{ 1'000'000, hal::hertz::unit }; },
+      .uptime = [count = hal::u64{ 0 }]() mutable { return count += 10; },
+    });
+    hal::steady_clock& clock = inner;
+
+    // Exercise
+    auto const frequency = clock.frequency();
+    auto const first = clock.uptime();
+    auto const second = clock.uptime();
+
+    // Verify
+    expect(that % 1'000'000 == frequency.numerical_value_in(hal::hertz::unit));
+    expect(that % 10 == first);
+    expect(that % 20 == second);
+  };
+
+  "lambda_velocity_motor saturates before calling velocity"_test = [] {
+    // Setup
+    constexpr auto unit = hal::microdegrees_per_second::unit;
+    bool enabled = true;
+    hal::microdegrees_per_second commanded{ 0, unit };
+    hal::lambda_velocity_motor inner(hal::velocity_motor_lambdas{
+      .enable = [&enabled](bool p_state) { enabled = p_state; },
+      .velocity =
+        [&commanded](hal::microdegrees_per_second p_velocity) {
+          commanded = p_velocity;
+        },
+      .status =
+        [&commanded] { return hal::velocity_motor::status_t{ commanded }; },
+      .velocity_range =
+        [] {
+          return hal::velocity_motor::range_t{
+            { 1'000, hal::microdegrees_per_second::unit }
+          };
+        },
+    });
+    hal::velocity_motor& motor = inner;
+
+    // Exercise + Verify
+    motor.enable(false);
+    expect(that % false == enabled);
+
+    motor.velocity({ 400, unit });
+    expect(that % 400 == commanded.numerical_value_in(unit));
+
+    motor.velocity({ 5'000, unit });
+    expect(that % 1'000 == commanded.numerical_value_in(unit));
+
+    motor.velocity({ -5'000, unit });
+    expect(that % -1'000 == commanded.numerical_value_in(unit));
+    expect(that % -1'000 == motor.status().velocity.numerical_value_in(unit));
+    expect(that % 1'000 == motor.velocity_range().max.numerical_value_in(unit));
+  };
+
+  "lambda_pwm16 reports its channels and sets each duty cycle"_test = [] {
+    // Setup
+    hal::hertz frequency{ 0, hal::hertz::unit };
+    std::array<hal::u16, 3> duty_cycles{};
+    hal::lambda_pwm16 inner(hal::pwm16_lambdas{
+      .channel_count = 3,
+      .frequency =
+        [&frequency](hal::hertz p_frequency) { frequency = p_frequency; },
+      .read_frequency = [&frequency] { return frequency; },
+      .duty_cycle =
+        [&duty_cycles](hal::u8 p_channel, hal::upercent16 p_duty_cycle) {
+          duty_cycles.at(p_channel) = p_duty_cycle.value();
+        },
+    });
+    hal::pwm16& pwm = inner;
+
+    // Exercise
+    pwm.frequency(hal::hertz{ 20'000, hal::hertz::unit });
+    auto channels = pwm.channels();
+    channels[2].duty_cycle(hal::upercent16(hal::u16{ 0x8000 }));
+    std::array const both{ hal::upercent16(hal::u16{ 0x1111 }),
+                           hal::upercent16(hal::u16{ 0x2222 }) };
+    channels.duty_cycles(both);
+
+    // Verify
+    expect(that % 3 == channels.size());
+    expect(that % 20'000 ==
+           pwm.frequency().numerical_value_in(hal::hertz::unit));
+    expect(that % 0x1111 == duty_cycles[0]);
+    expect(that % 0x2222 == duty_cycles[1]);
+    expect(that % 0x8000 == duty_cycles[2]);
+  };
+}
 }  // namespace
 
 int main()
@@ -233,4 +388,5 @@ int main()
   lambda_adc_test();
   lambda_output_test();
   lambda_sensor_test();
+  lambda_multi_function_test();
 }
