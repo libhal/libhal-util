@@ -42,7 +42,7 @@ struct range
    * @param p_last - where the top of a scale goes
    */
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): read in this order
-  constexpr range(T p_first, T p_last) noexcept
+  constexpr range(T p_first, T p_last)
     : first(p_first)
     , last(p_last)
   {
