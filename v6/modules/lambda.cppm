@@ -46,6 +46,24 @@ import scatter_span;
  * level = 0x4000;  // the next read() returns 0x4000
  * ```
  *
+ * An interface with several functions takes one callable per function, given
+ * as a named aggregate with designated initializers. The name lets the
+ * template arguments be deduced; a bare `{ ... }` can't be:
+ *
+ * ```cpp
+ * hal::lambda_output_pin led(hal::output_pin_lambdas{
+ *   .configure = [](hal::pin_settings const&) {},
+ *   .level = [](bool p_high) { vendor_gpio_write(13, p_high); },
+ *   .read_level = [] { return vendor_gpio_read(13); },
+ * });
+ * ```
+ *
+ * - Each field is named after the function it implements. When a getter and
+ *   a setter share a name, the getter's field is `read_<name>`.
+ * - Designated initializers must follow the order of the fields, and every
+ *   field is required.
+ * - Something the interface promises never changes, such as a PWM's channel
+ *   count, is a value rather than a callable.
  * - The callable is stored by value, with no heap. It's called in the context
  *   of whoever calls the interface. Protect state shared with an interrupt or
  *   another thread yourself.
@@ -129,6 +147,41 @@ private:
   }
 
   Read m_read;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::dac16` whose `write()` calls a callable
+ *
+ * ```cpp
+ * hal::lambda_dac16 dac([](hal::upercent16 p_level) {
+ *   // A 12-bit DAC keeps the top 12 bits
+ *   vendor_dac_write(static_cast<hal::u16>(p_level.value() >> 4U));
+ * });
+ * ```
+ *
+ * @tparam Write - callable as `void(hal::upercent16)`; gets the level
+ */
+export template<class Write>
+  requires hal::callable<Write, void(hal::upercent16)>
+class lambda_dac16 final : public hal::dac16
+{
+public:
+  /**
+   * @param p_write - called by every `write()`
+   */
+  constexpr explicit lambda_dac16(Write p_write)
+    : m_write(std::move(p_write))
+  {
+  }
+
+private:
+  void driver_write(hal::upercent16 p_level) override
+  {
+    m_write(p_level);
+  }
+
+  Write m_write;
 };
 
 /**
@@ -526,5 +579,357 @@ private:
 
   Read m_read;
   hal::rotation_scale m_scale;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief The callables a `hal::lambda_input_pin` calls
+ *
+ * Give it as a named aggregate, so the template arguments can be deduced:
+ * `hal::lambda_input_pin pin(hal::input_pin_lambdas{ ... })`.
+ *
+ * @tparam Configure - callable as `void(hal::pin_settings const&)`
+ * @tparam Level - callable as `bool()`
+ */
+export template<class Configure, class Level>
+  requires hal::callable<Configure, void(hal::pin_settings const&)> and
+           hal::callable<Level, bool()>
+struct input_pin_lambdas
+{
+  /// Called by `configure()`
+  Configure configure;
+  /// Called by `level()`; returns true when the pin is high
+  Level level;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::input_pin` whose functions call callables
+ *
+ * ```cpp
+ * hal::lambda_input_pin button(hal::input_pin_lambdas{
+ *   .configure = [](hal::pin_settings const&) {},
+ *   .level = [] { return vendor_gpio_read(4); },
+ * });
+ * ```
+ */
+export template<class Configure, class Level>
+class lambda_input_pin final : public hal::input_pin
+{
+public:
+  /**
+   * @param p_lambdas - the callables to call
+   */
+  constexpr explicit lambda_input_pin(
+    input_pin_lambdas<Configure, Level> p_lambdas)
+    : m_lambdas(std::move(p_lambdas))
+  {
+  }
+
+private:
+  void driver_configure(hal::pin_settings const& p_settings) override
+  {
+    m_lambdas.configure(p_settings);
+  }
+
+  bool driver_level() override
+  {
+    return m_lambdas.level();
+  }
+
+  input_pin_lambdas<Configure, Level> m_lambdas;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief The callables a `hal::lambda_output_pin` calls
+ *
+ * `level()` and `level(bool)` share a name, so the getter's field is
+ * `read_level`.
+ *
+ * @tparam Configure - callable as `void(hal::pin_settings const&)`
+ * @tparam Level - callable as `void(bool)`
+ * @tparam ReadLevel - callable as `bool()`
+ */
+export template<class Configure, class Level, class ReadLevel>
+  requires hal::callable<Configure, void(hal::pin_settings const&)> and
+           hal::callable<Level, void(bool)> and hal::callable<ReadLevel, bool()>
+struct output_pin_lambdas
+{
+  /// Called by `configure()`
+  Configure configure;
+  /// Called by `level(bool)`; true sets the pin high
+  Level level;
+  /// Called by `level()`; returns true when the pin is high
+  ReadLevel read_level;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::output_pin` whose functions call callables
+ *
+ * ```cpp
+ * hal::lambda_output_pin led(hal::output_pin_lambdas{
+ *   .configure = [](hal::pin_settings const&) {},
+ *   .level = [](bool p_high) { vendor_gpio_write(13, p_high); },
+ *   .read_level = [] { return vendor_gpio_read(13); },
+ * });
+ * ```
+ */
+export template<class Configure, class Level, class ReadLevel>
+class lambda_output_pin final : public hal::output_pin
+{
+public:
+  /**
+   * @param p_lambdas - the callables to call
+   */
+  constexpr explicit lambda_output_pin(
+    output_pin_lambdas<Configure, Level, ReadLevel> p_lambdas)
+    : m_lambdas(std::move(p_lambdas))
+  {
+  }
+
+private:
+  void driver_configure(hal::pin_settings const& p_settings) override
+  {
+    m_lambdas.configure(p_settings);
+  }
+
+  bool driver_level() override
+  {
+    return m_lambdas.read_level();
+  }
+
+  void driver_level(bool p_high) override
+  {
+    m_lambdas.level(p_high);
+  }
+
+  output_pin_lambdas<Configure, Level, ReadLevel> m_lambdas;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief The callables a `hal::lambda_steady_clock` calls
+ *
+ * @tparam Frequency - callable as `hal::hertz()`
+ * @tparam Uptime - callable as `hal::u64()`
+ */
+export template<class Frequency, class Uptime>
+  requires hal::callable<Frequency, hal::hertz()> and
+           hal::callable<Uptime, hal::u64()>
+struct steady_clock_lambdas
+{
+  /// Called by `frequency()`; must return a positive frequency
+  Frequency frequency;
+  /// Called by `uptime()`; must never decrease
+  Uptime uptime;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::steady_clock` whose functions call callables
+ *
+ * ```cpp
+ * hal::lambda_steady_clock clock(hal::steady_clock_lambdas{
+ *   .frequency = [] { return hal::hertz{ 1'000'000, hal::hertz::unit }; },
+ *   .uptime = [] { return vendor_microseconds_since_boot(); },
+ * });
+ * ```
+ */
+export template<class Frequency, class Uptime>
+class lambda_steady_clock final : public hal::steady_clock
+{
+public:
+  /**
+   * @param p_lambdas - the callables to call
+   */
+  constexpr explicit lambda_steady_clock(
+    steady_clock_lambdas<Frequency, Uptime> p_lambdas)
+    : m_lambdas(std::move(p_lambdas))
+  {
+  }
+
+private:
+  hal::hertz driver_frequency() override
+  {
+    return m_lambdas.frequency();
+  }
+
+  hal::u64 driver_uptime() override
+  {
+    return m_lambdas.uptime();
+  }
+
+  steady_clock_lambdas<Frequency, Uptime> m_lambdas;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief The callables a `hal::lambda_velocity_motor` calls
+ *
+ * @tparam Enable - callable as `void(bool)`
+ * @tparam Velocity - callable as `void(hal::microdegrees_per_second)`
+ * @tparam Status - callable as `hal::velocity_motor::status_t()`
+ * @tparam VelocityRange - callable as `hal::velocity_motor::range_t()`
+ */
+export template<class Enable, class Velocity, class Status, class VelocityRange>
+  requires hal::callable<Enable, void(bool)> and
+           hal::callable<Velocity, void(hal::microdegrees_per_second)> and
+           hal::callable<Status, hal::velocity_motor::status_t()> and
+           hal::callable<VelocityRange, hal::velocity_motor::range_t()>
+struct velocity_motor_lambdas
+{
+  /// Called by `enable()`
+  Enable enable;
+  /// Called by `velocity()`, with the velocity already saturated
+  Velocity velocity;
+  /// Called by `status()`
+  Status status;
+  /// Called by `velocity_range()`, and by `velocity()` to saturate
+  VelocityRange velocity_range;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::velocity_motor` whose functions call callables
+ *
+ * `velocity()` saturates at `velocity_range().max` before it calls the
+ * `velocity` callable, so the callable never sees a velocity out of range.
+ *
+ * ```cpp
+ * hal::lambda_velocity_motor wheel(hal::velocity_motor_lambdas{
+ *   .enable = [](bool p_state) { vendor_motor_enable(p_state); },
+ *   .velocity =
+ *     [](hal::microdegrees_per_second p_velocity) {
+ *       vendor_motor_set_rpm(hal::to_rpm(p_velocity));
+ *     },
+ *   .status = [] { return hal::velocity_motor::status_t{ read_velocity() }; },
+ *   .velocity_range =
+ *     [] { return hal::velocity_motor::range_t{ max_velocity }; },
+ * });
+ * ```
+ */
+export template<class Enable, class Velocity, class Status, class VelocityRange>
+class lambda_velocity_motor final : public hal::velocity_motor
+{
+public:
+  /**
+   * @param p_lambdas - the callables to call
+   */
+  constexpr explicit lambda_velocity_motor(
+    velocity_motor_lambdas<Enable, Velocity, Status, VelocityRange> p_lambdas)
+    : m_lambdas(std::move(p_lambdas))
+  {
+  }
+
+private:
+  void driver_enable(bool p_state) override
+  {
+    m_lambdas.enable(p_state);
+  }
+
+  void driver_velocity(hal::microdegrees_per_second p_velocity) override
+  {
+    auto const max = m_lambdas.velocity_range().max;
+    m_lambdas.velocity(std::clamp(p_velocity, -max, max));
+  }
+
+  status_t driver_status() override
+  {
+    return m_lambdas.status();
+  }
+
+  range_t driver_velocity_range() override
+  {
+    return m_lambdas.velocity_range();
+  }
+
+  velocity_motor_lambdas<Enable, Velocity, Status, VelocityRange> m_lambdas;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief The channel count and callables a `hal::lambda_pwm16` calls
+ *
+ * The channel count never changes, so it's a value, not a callable.
+ * `frequency()` and `frequency(hertz)` share a name, so the getter's field is
+ * `read_frequency`.
+ *
+ * @tparam Frequency - callable as `void(hal::hertz)`
+ * @tparam ReadFrequency - callable as `hal::hertz()`
+ * @tparam DutyCycle - callable as `void(hal::u8, hal::upercent16)`
+ */
+export template<class Frequency, class ReadFrequency, class DutyCycle>
+  requires hal::callable<Frequency, void(hal::hertz)> and
+           hal::callable<ReadFrequency, hal::hertz()> and
+           hal::callable<DutyCycle, void(hal::u8, hal::upercent16)>
+struct pwm16_lambdas
+{
+  /// The number of channels
+  hal::u8 channel_count;
+  /// Called by `frequency(hertz)`
+  Frequency frequency;
+  /// Called by `frequency()`; returns the frequency the hardware makes
+  ReadFrequency read_frequency;
+  /// Called with a channel number, always less than `channel_count`, and a
+  /// duty cycle
+  DutyCycle duty_cycle;
+};
+
+/**
+ * @ingroup LambdaAdapters
+ * @brief A `hal::pwm16` whose functions call callables
+ *
+ * Setting several channels at once calls `duty_cycle` once per channel.
+ *
+ * ```cpp
+ * hal::lambda_pwm16 pwm(hal::pwm16_lambdas{
+ *   .channel_count = 4,
+ *   .frequency = [](hal::hertz p_frequency) {
+ * vendor_pwm_frequency(p_frequency); }, .read_frequency = [] { return
+ * vendor_pwm_read_frequency(); }, .duty_cycle = [](hal::u8 p_channel,
+ * hal::upercent16 p_duty_cycle) { vendor_pwm_duty(p_channel,
+ * p_duty_cycle.value());
+ *   },
+ * });
+ * ```
+ */
+export template<class Frequency, class ReadFrequency, class DutyCycle>
+class lambda_pwm16 final : public hal::pwm16
+{
+public:
+  /**
+   * @param p_lambdas - the channel count and callables
+   */
+  constexpr explicit lambda_pwm16(
+    pwm16_lambdas<Frequency, ReadFrequency, DutyCycle> p_lambdas)
+    : m_lambdas(std::move(p_lambdas))
+  {
+  }
+
+private:
+  hal::u8 driver_channel_count() override
+  {
+    return m_lambdas.channel_count;
+  }
+
+  void driver_frequency(hal::hertz p_frequency) override
+  {
+    m_lambdas.frequency(p_frequency);
+  }
+
+  hal::hertz driver_frequency() override
+  {
+    return m_lambdas.read_frequency();
+  }
+
+  void driver_duty_cycle(hal::u8 p_channel,
+                         hal::upercent16 p_duty_cycle) override
+  {
+    m_lambdas.duty_cycle(p_channel, p_duty_cycle);
+  }
+
+  pwm16_lambdas<Frequency, ReadFrequency, DutyCycle> m_lambdas;
 };
 }  // namespace hal::inline v6
