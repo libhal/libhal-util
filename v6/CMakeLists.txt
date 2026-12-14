@@ -38,6 +38,7 @@ libhal_add_library(util
         modules/i2c.cppm
         modules/inert.cppm
         modules/interrupts.cppm
+        modules/lambda.cppm
         modules/math.cppm
         modules/overflow_counter.cppm
         modules/rescale.cppm
@@ -73,6 +74,7 @@ libhal_add_tests(util
         i2c
         inert
         interrupts
+        lambda
         math
         overflow_counter
         rescale
@@ -94,4 +96,5 @@ libhal_add_compile_checks(util
         tests/compile_checks/dispatcher_rejects.cpp
         tests/compile_checks/dispatcher_analysis.cpp
         tests/compile_checks/bit_rejects.cpp
+        tests/compile_checks/lambda_rejects.cpp
 )

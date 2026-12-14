@@ -25,6 +25,7 @@ export import :enumeration;
 export import :i2c;
 export import :inert;
 export import :interrupts;
+export import :lambda;
 export import :math;
 export import :overflow_counter;
 export import :rescale;
