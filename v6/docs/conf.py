@@ -22,7 +22,7 @@ project = "libhal-util"
 API_VERSION = os.environ.get("LIBHAL_API_VERSION", "local")
 LOCAL_BUILD = os.environ.get("LIBHAL_LOCAL_BUILD")
 shared_docs = Path(__file__).resolve().parents[2] / "v5/docs"
-extensions = ["breathe", "myst_parser"]
+extensions = ["breathe", "myst_parser", "sphinx.ext.intersphinx"]
 breathe_projects = {project: "build/xml"}
 breathe_default_project = project
 breathe_default_members = ("members",)
@@ -49,6 +49,12 @@ templates_path = [str(shared_docs / "_templates")]
 html_favicon = str(shared_docs / "_static/favicon.ico")
 html_logo = str(shared_docs / "_static/logo.png")
 html_css_files = ["extra.css"]
+
+# Names from libhal, such as base classes and error types, link to its docs.
+# main always exists, while each alpha's docs are removed by the next alpha.
+intersphinx_mapping = {
+    "libhal": ("https://libhal.github.io/api/libhal/main/", None),
+}
 
 
 def write_local_switcher(app, exception):
