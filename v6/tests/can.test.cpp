@@ -59,6 +59,15 @@ void check_validity(hal::hertz p_operating_frequency,
   expect(that % 8 <= bit_width && bit_width <= 25);
   expect(that % 8 <= test_subject.total_tq && test_subject.total_tq <= 25);
   expect(that % bit_width == test_subject.total_tq);
+  expect(that % 1 <= test_subject.propagation_delay);
+  expect(that % test_subject.propagation_delay <= 8);
+  expect(that % 1 <= test_subject.phase_segment1);
+  expect(that % test_subject.phase_segment1 <= 8);
+  expect(that % 1 <= test_subject.phase_segment2);
+  expect(that % test_subject.phase_segment2 <= 8);
+  expect(that % 1 <= test_subject.synchronization_jump_width);
+  expect(that % test_subject.synchronization_jump_width <=
+         test_subject.phase_segment2);
   expect(that % static_cast<std::uint32_t>(calculated_baud_rate) ==
          static_cast<std::uint32_t>(target_baud_rate_value));
 }
@@ -114,6 +123,12 @@ void divider_test()
       check_validity(16'000'000 * Hz, 250'000 * Hz);
       check_validity(16'000'000 * Hz, 500'000 * Hz);
       check_validity(16'000'000 * Hz, 1'000'000 * Hz);
+
+      check_validity(36'000'000 * Hz, 100'000 * Hz);
+      check_validity(36'000'000 * Hz, 125'000 * Hz);
+      check_validity(36'000'000 * Hz, 250'000 * Hz);
+      check_validity(36'000'000 * Hz, 500'000 * Hz);
+      check_validity(36'000'000 * Hz, 1'000'000 * Hz);
 
       check_validity(46'000'000 * Hz, 100'000 * Hz);
       check_validity(46'000'000 * Hz, 250'000 * Hz);
