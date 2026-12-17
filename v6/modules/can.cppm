@@ -150,9 +150,6 @@ export [[nodiscard]] std::optional<can_bus_divider_t> calculate_can_bus_divider(
 {
   can_bus_divider_t timing{};
 
-  // Set phase segments and propagation delay to balanced values
-  timing.propagation_delay = 1;
-
   // use a value of zero in total tq to know if no tq and divider combo worked
   timing.total_tq = 0;
 
@@ -187,9 +184,16 @@ export [[nodiscard]] std::optional<can_bus_divider_t> calculate_can_bus_divider(
   }
 
   timing.clock_divider = static_cast<std::uint8_t>(division.quot);
-  timing.phase_segment1 = (timing.total_tq - timing.sync_segment) / 2U;
-  timing.phase_segment2 = timing.total_tq - timing.sync_segment -
-                          timing.phase_segment1 - timing.propagation_delay;
+
+  // Split what follows the sync segment evenly between the phase segments, up
+  // to the 8tq each can hold. The propagation delay gets the rest: 1tq to 8tq.
+  constexpr u32 max_phase_segment = 8;
+  u32 const after_sync = timing.total_tq - timing.sync_segment;
+  u32 const phase_segment = std::min((after_sync - 1U) / 2U, max_phase_segment);
+  timing.phase_segment1 = static_cast<std::uint8_t>(phase_segment);
+  timing.phase_segment2 = static_cast<std::uint8_t>(phase_segment);
+  timing.propagation_delay =
+    static_cast<std::uint8_t>(after_sync - (2U * phase_segment));
 
   // Adjust synchronization jump width (sjw) to a safe value
   timing.synchronization_jump_width =
