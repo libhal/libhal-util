@@ -27,6 +27,7 @@ import hal;
 import scatter_span;
 
 import :enumeration;
+import :steady_clock;
 
 /**
  * @defgroup I2CUtils I2C Utils
@@ -345,6 +346,114 @@ export template<class Factory>
   requires std::invocable<Factory&>
 thread_safe_i2c(Factory, hal::basic_lock&)
   -> thread_safe_i2c<std::invoke_result_t<Factory&>>;
+
+/**
+ * @ingroup I2CUtils
+ * @brief Settings for `hal::retrying_i2c`
+ */
+export struct retrying_i2c_settings
+{
+  /// How long to sleep before trying a transaction again
+  hal::time_duration retry_delay = std::chrono::milliseconds(1);
+  /// How long the bus may stay taken, from the first time a call finds it
+  /// taken, before `transaction()` throws `hal::io_error`. 25 ms is SMBus's
+  /// shortest clock-low timeout (tTIMEOUT): an SMBus device holding the clock
+  /// low for that long must let go of the bus.
+  hal::time_duration taken_limit = std::chrono::milliseconds(25);
+};
+
+/**
+ * @ingroup I2CUtils
+ * @brief Retries transactions while the bus is taken, up to a time limit
+ *
+ * A bus throws `hal::resource_unavailable_try_again` when it's taken: another
+ * controller is using it, or a device is holding a line low. Only time tells
+ * the two apart. This wrapper forwards each `transaction()` to the bus. While
+ * the bus throws that exception, it sleeps for `retry_delay` with
+ * `hal::sleep_for()` and tries again. Once the bus has been taken for
+ * `taken_limit`, it throws `hal::io_error` instead. Every other exception
+ * passes through at once.
+ *
+ * It is a `hal::i2c` itself, so device drivers take it in place of the bus:
+ *
+ * ```cpp
+ * static hal::stm32f1::i2c bus(hal::stm32f1::peripheral::i2c1, clock);
+ * static hal::retrying_i2c i2c(bus, clock);
+ * static hal::sensors::mpu6050 imu(i2c);
+ * ```
+ *
+ * A bus with only one controller doesn't need it. Nothing else should take
+ * that bus, so its first `hal::resource_unavailable_try_again` is already a
+ * fault.
+ *
+ * The bus and the clock must outlive it.
+ */
+export class retrying_i2c final : public hal::i2c
+{
+public:
+  /**
+   * @param p_bus - the bus to forward transactions to
+   * @param p_clock - measures how long the bus has been taken
+   * @param p_settings - how long to sleep between tries, and how long the bus
+   * may stay taken
+   */
+  retrying_i2c(hal::ref<hal::i2c> p_bus [[clang::lifetimebound]],
+               hal::ref<hal::steady_clock> p_clock [[clang::lifetimebound]],
+               retrying_i2c_settings const& p_settings = {})
+    : m_bus(p_bus)
+    , m_clock(p_clock)
+    , m_settings(p_settings)
+  {
+  }
+
+  retrying_i2c(retrying_i2c const&) = delete;
+  retrying_i2c& operator=(retrying_i2c const&) = delete;
+  retrying_i2c(retrying_i2c&&) = delete;
+  retrying_i2c& operator=(retrying_i2c&&) = delete;
+  ~retrying_i2c() = default;
+
+private:
+  /**
+   * @throws hal::io_error - the bus was still taken after `taken_limit`
+   * @throws everything else the bus throws, at once
+   */
+  void driver_transaction(hal::byte p_address,
+                          mem::scatter_span<hal::byte const> p_data_out,
+                          mem::scatter_span<hal::byte> p_data_in) override
+  {
+    if (attempt(p_address, p_data_out, p_data_in)) {
+      return;
+    }
+    // The bus is taken. The time limit starts now.
+    auto const deadline =
+      hal::future_deadline(*m_clock, m_settings.taken_limit);
+    do {
+      hal::sleep_for(m_settings.retry_delay);
+      if (attempt(p_address, p_data_out, p_data_in)) {
+        return;
+      }
+    } while (m_clock->uptime() < deadline);
+    throw hal::io_error(this);
+  }
+
+  /// @return false - the bus was taken. The exception is freed on return,
+  /// before the caller sleeps.
+  bool attempt(hal::byte p_address,
+               mem::scatter_span<hal::byte const> p_data_out,
+               mem::scatter_span<hal::byte> p_data_in)
+  {
+    try {
+      m_bus->transaction(p_address, p_data_out, p_data_in);
+      return true;
+    } catch (hal::resource_unavailable_try_again const&) {
+      return false;
+    }
+  }
+
+  hal::ref<hal::i2c> m_bus;
+  hal::ref<hal::steady_clock> m_clock;
+  retrying_i2c_settings m_settings;
+};
 
 /**
  * @ingroup I2CUtils

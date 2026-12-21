@@ -548,6 +548,154 @@ void thread_safe_i2c_test()
     };
 }
 
+/// A 1 MHz clock that only moves when the fake waiter sleeps
+hal::u64 fake_uptime = 0;
+std::vector<hal::time_duration> sleeps;
+
+class sleep_advances_clock final : public hal::blocking_waiter
+{
+private:
+  void driver_notify() noexcept override
+  {
+  }
+  void driver_block() override
+  {
+  }
+  bool driver_block_for(hal::time_duration) override
+  {
+    return true;
+  }
+  void driver_sleep_for(hal::time_duration p_duration) override
+  {
+    sleeps.push_back(p_duration);
+    fake_uptime += static_cast<hal::u64>(
+      std::chrono::duration_cast<std::chrono::microseconds>(p_duration)
+        .count());
+  }
+  void driver_clear() noexcept override
+  {
+  }
+};
+
+hal::blocking_waiter& fake_waiter()
+{
+  static sleep_advances_clock waiter;
+  return waiter;
+}
+
+void retrying_i2c_test()
+{
+  using namespace boost::ut;
+  using namespace std::chrono_literals;
+
+  auto const previous_provider = hal::set_waiter_provider(fake_waiter);
+  hal::lambda_steady_clock clock(hal::steady_clock_lambdas{
+    .frequency = [] { return hal::hertz{ 1'000'000, hal::hertz::unit }; },
+    .uptime = [] { return fake_uptime; },
+  });
+
+  "[success] retrying_i2c forwards a transaction to the bus"_test = [&]() {
+    // Setup
+    fake_uptime = 0;
+    sleeps.clear();
+    int calls = 0;
+    hal::byte address{ 0 };
+    hal::lambda_i2c bus([&](hal::byte p_address,
+                            mem::scatter_span<hal::byte const>,
+                            mem::scatter_span<hal::byte>) {
+      address = p_address;
+      calls++;
+    });
+    hal::retrying_i2c i2c(bus, clock);
+
+    // Exercise
+    hal::write(i2c, successful_address, empty_const_scatter_span);
+
+    // Verify
+    expect(that % 1 == calls);
+    expect(successful_address == address);
+    expect(sleeps.empty());
+  };
+
+  "[success] retrying_i2c sleeps and retries while the bus is taken"_test =
+    [&]() {
+      // Setup
+      fake_uptime = 0;
+      sleeps.clear();
+      int calls = 0;
+      hal::lambda_i2c bus([&](hal::byte,
+                              mem::scatter_span<hal::byte const>,
+                              mem::scatter_span<hal::byte>) {
+        calls++;
+        if (calls < 3) {
+          throw hal::resource_unavailable_try_again(nullptr);
+        }
+      });
+      hal::retrying_i2c i2c(bus, clock, { .retry_delay = 2ms });
+
+      // Exercise
+      hal::write(i2c, successful_address, empty_const_scatter_span);
+
+      // Verify
+      expect(that % 3 == calls);
+      expect(that % 2U == sleeps.size());
+      expect(sleeps == std::vector<hal::time_duration>{ 2ms, 2ms });
+    };
+
+  "[failure] retrying_i2c throws io_error once the bus is taken too long"_test =
+    [&]() {
+      // Setup
+      fake_uptime = 0;
+      sleeps.clear();
+      hal::lambda_i2c bus([&](hal::byte,
+                              mem::scatter_span<hal::byte const>,
+                              mem::scatter_span<hal::byte>) {
+        throw hal::resource_unavailable_try_again(nullptr);
+      });
+      hal::retrying_i2c i2c(bus, clock);
+      bool threw_io_error = false;
+
+      // Exercise
+      try {
+        hal::write(i2c, successful_address, empty_const_scatter_span);
+      } catch (hal::io_error const& p_error) {
+        threw_io_error = (p_error.instance() == &i2c);
+      }
+
+      // Verify
+      expect(threw_io_error);
+      // The default settings: 1 ms between tries, 25 ms limit
+      expect(that % fake_uptime >= 25'000U);
+      expect(that % fake_uptime <= 26'000U);
+      expect(sleeps.front() == 1ms);
+    };
+
+  "[failure] retrying_i2c passes other exceptions through at once"_test =
+    [&]() {
+      // Setup
+      fake_uptime = 0;
+      sleeps.clear();
+      int calls = 0;
+      hal::lambda_i2c bus([&](hal::byte p_address,
+                              mem::scatter_span<hal::byte const>,
+                              mem::scatter_span<hal::byte>) {
+        calls++;
+        throw hal::no_such_device(p_address, nullptr);
+      });
+      hal::retrying_i2c i2c(bus, clock);
+
+      // Exercise
+      auto const found = hal::probe(i2c, failure_address);
+
+      // Verify
+      expect(not found);
+      expect(that % 1 == calls);
+      expect(sleeps.empty());
+    };
+
+  hal::set_waiter_provider(previous_provider);
+}
+
 }  // namespace
 
 int main()
@@ -557,6 +705,7 @@ int main()
   write_then_read_test();
   probe_test();
   thread_safe_i2c_test();
+  retrying_i2c_test();
   i2c_bus_rate_test();
   i2c_bus_slack_test();
   i2c_transaction_clocks_test();
