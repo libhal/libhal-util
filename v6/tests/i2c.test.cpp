@@ -684,11 +684,9 @@ void retrying_i2c_test()
       });
       hal::retrying_i2c i2c(bus, clock);
 
-      // Exercise
-      auto const found = hal::probe(i2c, failure_address);
-
-      // Verify
-      expect(not found);
+      // Exercise + Verify
+      expect(throws<hal::no_such_device>(
+        [&] { hal::write(i2c, failure_address, empty_const_scatter_span); }));
       expect(that % 1 == calls);
       expect(sleeps.empty());
     };
