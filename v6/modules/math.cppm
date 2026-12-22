@@ -107,7 +107,6 @@ export enum class rounding : u8
 };
 
 /**
- * @ingroup Math
  * @brief The two operands of a division, named so a call site can't swap them.
  *
  * @tparam T - integral type of the operands

@@ -21,4 +21,9 @@ import sys
 # Doxygen otherwise drops the outer namespace in C++23's nested inline syntax.
 # Both hal::inline v5 and hal::inline v6 expose their declarations as hal:: APIs.
 source = Path(sys.argv[1]).read_text()
-sys.stdout.write(re.sub(r"\bnamespace\s+hal::inline\s+v[0-9]+", "namespace hal", source))
+source = re.sub(r"\bnamespace\s+hal::inline\s+v[0-9]+", "namespace hal", source)
+# Breathe leaves the namespace out of the name of a function, enum or variable
+# in a Doxygen group: as_bytes rather than hal::as_bytes. Other libraries' docs
+# can't link to it then, so only the groups that a page shows as a whole stay.
+source = re.sub(r"@ingroup (?!(?:LambdaAdapters|Math|UnitsUtils)\b)\w+", "", source)
+sys.stdout.write(source)
