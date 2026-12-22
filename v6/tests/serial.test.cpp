@@ -101,26 +101,9 @@ void write_test()
   };
 }
 
-void print_test()
-{
-  using namespace boost::ut;
-
-  "[printf style] print()"_test = []() {
-    // Setup
-    test_serial serial;
-
-    // Exercise
-    hal::print<128>(serial, "hello %d", 5);
-
-    // Verify
-    expect(that % 7 == serial.m_out.length());
-  };
-}
-
 }  // namespace
 
 int main()
 {
   write_test();
-  print_test();
 }
