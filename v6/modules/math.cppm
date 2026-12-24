@@ -219,7 +219,9 @@ export template<rounding Mode, std::integral T>
                   : static_cast<T>(quotient);
 }
 
-namespace detail {
+}  // namespace hal::inline v6
+
+namespace hal::detail::inline v6 {
 /// The high 64 bits of the 128-bit product of two 64-bit values, from four
 /// 32-bit multiplies, which a 32-bit core does in one instruction each
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): order doesn't matter
@@ -279,7 +281,9 @@ template<u64 Divisor>
     return (high + ((p_numerator - high) >> 1U)) >> (bits - 1U);
   }
 }
-}  // namespace detail
+}  // namespace hal::detail::inline v6
+
+namespace hal::inline v6 {
 
 /**
  * @ingroup Math
