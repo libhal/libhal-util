@@ -344,7 +344,7 @@ private:
     }
     // Pairs with the fence in driver_on_receive(): the filter is read after
     // the callback, so it is never one written for an earlier subscriber.
-    std::atomic_signal_fence(std::memory_order_acquire);
+    std::atomic_thread_fence(std::memory_order_acquire);
     if (not m_filter.matches(p_message)) {
       return;
     }
@@ -358,10 +358,10 @@ private:
       throw subscription_busy(this);
     }
     // The slot has no subscriber, so the interrupt ignores it while the
-    // filter is written. The fence keeps the compiler from moving that
-    // write after the callback store that makes the slot live.
+    // filter is written. The fence keeps the compiler and the CPU
+    // from moving that write after the callback store that makes the slot live.
     m_filter = p_filter;
-    std::atomic_signal_fence(std::memory_order_release);
+    std::atomic_thread_fence(std::memory_order_release);
     m_callback = &p_callback;
   }
 
