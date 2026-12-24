@@ -6,6 +6,12 @@
 ```{doxygenclass} hal::thread_safe_i2c_base
 ```
 
+```{doxygenclass} hal::retrying_i2c
+```
+
+```{doxygenstruct} hal::retrying_i2c_settings
+```
+
 ```{doxygenclass} hal::bit_bang_i2c
 ```
 
