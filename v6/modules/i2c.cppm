@@ -276,14 +276,16 @@ class thread_safe_i2c_storage<hal::i2c>
  * ```cpp
  * // Owns the bus. The factory's return type is the bus type.
  * static hal::thread_safe_i2c i2c1(
- *   [] { return hal::stm32f1::i2c(hal::stm32f1::peripheral::i2c1, clock); },
+ *   [] {
+ *     return hal::stm32f1::polled_i2c(hal::stm32f1::peripheral::i2c1, clock);
+ *   },
  *   rtos_mutex);
  *
  * // Refers to a bus that lives elsewhere. Every user must go through i2c2.
- * static hal::stm32f1::i2c bus2(hal::stm32f1::peripheral::i2c2, clock);
+ * static hal::stm32f1::polled_i2c bus2(hal::stm32f1::peripheral::i2c2, clock);
  * static hal::thread_safe_i2c i2c2(bus2, rtos_mutex);
  *
- * static hal::sensors::mpu6050 imu(i2c1);
+ * static hal::sensor::mpu6050 imu(i2c1);
  * ```
  *
  * The lock and a bus it doesn't own must outlive it.
@@ -377,9 +379,9 @@ export struct retrying_i2c_settings
  * It is a `hal::i2c` itself, so device drivers take it in place of the bus:
  *
  * ```cpp
- * static hal::stm32f1::i2c bus(hal::stm32f1::peripheral::i2c1, clock);
+ * static hal::stm32f1::polled_i2c bus(hal::stm32f1::peripheral::i2c1, clock);
  * static hal::retrying_i2c i2c(bus, clock);
- * static hal::sensors::mpu6050 imu(i2c);
+ * static hal::sensor::mpu6050 imu(i2c);
  * ```
  *
  * A bus with only one controller doesn't need it. Nothing else should take
@@ -477,9 +479,10 @@ concept i2c_rated_device = requires {
  * program uses it: the compiler can't check that the list matches the board.
  *
  * ```cpp
- * static hal::stm32f1::i2c i2c1(hal::stm32f1::peripheral::i2c1, clock, {
- *   .clock_rate = hal::i2c_bus_rate<mpu6050, at24c02>(400 * kHz),
- * });
+ * static hal::stm32f1::polled_i2c i2c1(
+ *   hal::stm32f1::peripheral::i2c1, clock, {
+ *     .clock_rate = hal::i2c_bus_rate<mpu6050, at24c02>(400 * kHz),
+ *   });
  * ```
  *
  * @tparam Devices - the driver type of each device on the bus. A type that
