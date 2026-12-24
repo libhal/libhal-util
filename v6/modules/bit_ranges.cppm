@@ -191,7 +191,9 @@ private:
   T m_value = 0;
 };
 
-namespace views {
+}  // namespace hal::inline v6
+
+namespace hal::views::inline v6 {
 /**
  * @ingroup Bit
  * @brief The type of `hal::views::set_bits`
@@ -222,8 +224,7 @@ struct set_bits_fn
  *     }
  */
 export inline constexpr set_bits_fn set_bits{};
-}  // namespace views
-}  // namespace hal::inline v6
+}  // namespace hal::views::inline v6
 
 /// @cond INTERNAL
 /// set_bits_view's iterators hold their own copy of the bits, so they stay
