@@ -101,6 +101,18 @@ static_assert(rescale(hal::upercent16(54'321), { 0, 6'600 }) ==
 static_assert(
   std::is_same_v<decltype(rescale(hal::upercent16(0), { 0, 10 })), hal::u16>);
 
+// 64-bit integers don't compile, as the range or the percentage
+template<class Out, class From>
+concept can_rescale =
+  requires(From p_from) { rescale<Out>(p_from, { Out(0), Out(1) }); };
+static_assert(can_rescale<hal::u32, scale<hal::u16>>);
+static_assert(can_rescale<double, scale<hal::u16>>);
+static_assert(not can_rescale<hal::u64, scale<hal::u16>>);
+static_assert(can_rescale<hal::u32, hal::upercent16>);
+static_assert(can_rescale<double, hal::upercent16>);
+static_assert(not can_rescale<hal::i64, hal::upercent16>);
+static_assert(not can_rescale<hal::u16, hal::upercent<hal::u64>>);
+
 void rescale_test()
 {
   using namespace boost::ut;

@@ -24,6 +24,17 @@ import hal;
 namespace hal::inline v6 {
 /**
  * @ingroup Rescale
+ * @brief A number that `hal::rescale()` can compute with: an integer of 32 bits
+ * or fewer, or a floating point type
+ *
+ * @tparam T - the type to check
+ */
+export template<class T>
+concept rescalable =
+  (std::integral<T> and (sizeof(T) <= 4)) or std::floating_point<T>;
+
+/**
+ * @ingroup Rescale
  * @brief The end points of a range, from `first` to `last`
  *
  * `hal::rescale()` moves a value onto a range: the bottom of the value's
@@ -32,7 +43,7 @@ namespace hal::inline v6 {
  *
  * @tparam T - the type of the end points
  */
-export template<class T>
+export template<rescalable T>
 struct range
 {
   /**
@@ -92,10 +103,7 @@ using rescale_t = std::conditional_t<std::is_void_v<Out>, In, Out>;
  * @param p_to - the range to move it onto
  * @return rescale_t<Out, In> - the value on the range
  */
-export template<class Out = void, class In>
-  requires((std::integral<rescale_t<Out, In>> and
-            (sizeof(rescale_t<Out, In>) <= 4)) or
-           std::floating_point<rescale_t<Out, In>>)
+export template<class Out = void, rescalable In>
 [[nodiscard]] constexpr rescale_t<Out, In> rescale(
   hal::scale<In> p_scale,
   range<rescale_t<Out, In>> p_to)
@@ -198,10 +206,7 @@ export template<class Out = void, class In>
  * @param p_to - the range to move it onto
  * @return rescale_t<Out, T> - the value on the range
  */
-export template<class Out = void, std::unsigned_integral T>
-  requires((sizeof(T) <= 4) and ((std::integral<rescale_t<Out, T>> and
-                                  (sizeof(rescale_t<Out, T>) <= 4)) or
-                                 std::floating_point<rescale_t<Out, T>>))
+export template<class Out = void, rescalable T>
 [[nodiscard]] constexpr rescale_t<Out, T> rescale(hal::upercent<T> p_percent,
                                                   range<rescale_t<Out, T>> p_to)
 {
