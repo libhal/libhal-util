@@ -30,8 +30,9 @@ hal::u16 vendor_adc_read()
 /// The issue's pattern: a static adapter handed out as a static_ref
 hal::static_ref<hal::adc16> battery_adc()
 {
-  static hal::lambda_adc16 adc(
-    [] { return static_cast<hal::u16>(vendor_adc_read() << 4U); });
+  static hal::lambda_adc16 adc([] {
+    return hal::upercent16(static_cast<hal::u16>(vendor_adc_read() << 4U));
+  });
   return adc;
 }
 
@@ -41,26 +42,26 @@ void lambda_adc_test()
 
   "lambda_adc16 reads what the callable returns"_test = [] {
     // Setup
-    hal::u16 level = 0x8000;
+    hal::upercent16 level{ hal::u16{ 0x8000 } };
     hal::lambda_adc16 inner([&level] { return level; });
     hal::adc16& adc = inner;
 
     // Exercise + Verify
-    expect(that % 0x8000 == adc.read());
-    level = 0x4000;
-    expect(that % 0x4000 == adc.read());
+    expect(that % 0x8000 == adc.read().value());
+    level = hal::upercent16(0x4000);
+    expect(that % 0x4000 == adc.read().value());
   };
 
   "a mutable lambda gives a sequence"_test = [] {
     // Setup
     hal::lambda_adc16 inner(
-      [next = hal::u16{ 0 }]() mutable { return next++; });
+      [next = hal::u16{ 0 }]() mutable { return hal::upercent16(next++); });
     hal::adc16& adc = inner;
 
     // Exercise + Verify
-    expect(that % 0 == adc.read());
-    expect(that % 1 == adc.read());
-    expect(that % 2 == adc.read());
+    expect(that % 0 == adc.read().value());
+    expect(that % 1 == adc.read().value());
+    expect(that % 2 == adc.read().value());
   };
 
   "a static adapter works through a static_ref"_test = [] {
@@ -68,7 +69,7 @@ void lambda_adc_test()
     auto const sample = battery_adc()->read();
 
     // Verify
-    expect(that % 0xABC0 == sample);
+    expect(that % 0xABC0 == sample.value());
   };
 
   "lambda_dac16 passes the level to the callable"_test = [] {
@@ -85,21 +86,10 @@ void lambda_adc_test()
     expect(that % 0xC000 == written);
   };
 
-  "lambda_adc24 saturates values above 24 bits"_test = [] {
-    // Setup
-    hal::u32 level = 0x12'3456;
-    hal::lambda_adc24 inner([&level] { return level; });
-    hal::adc24& adc = inner;
-
-    // Exercise + Verify
-    expect(that % 0x12'3456 == adc.read());
-    level = 0xFFFF'FFFF;
-    expect(that % 0xFF'FFFF == adc.read());
-  };
-
   "exceptions from the callable pass through"_test = [] {
     // Setup
-    hal::lambda_adc16 inner([]() -> hal::u16 { throw hal::io_error(nullptr); });
+    hal::lambda_adc16 inner(
+      []() -> hal::upercent16 { throw hal::io_error(nullptr); });
     hal::adc16& adc = inner;
 
     // Exercise + Verify

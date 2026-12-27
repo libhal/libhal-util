@@ -6,6 +6,3 @@ a sensor, and make placeholders in demos and resource lists.
 
 ```{doxygenclass} hal::inert_adc16
 ```
-
-```{doxygenclass} hal::inert_adc24
-```
