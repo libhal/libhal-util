@@ -25,35 +25,12 @@ void inert_adc_test()
 
   "inert_adc16 reads its value every time"_test = [] {
     // Setup
-    hal::inert_adc16 inert(0x1234);
+    hal::inert_adc16 inert(hal::upercent16(0x1234));
     hal::adc16& adc = inert;
 
     // Exercise + Verify
-    expect(that % 0x1234 == adc.read());
-    expect(that % 0x1234 == adc.read());
-  };
-
-  "inert_adc24 reads its value every time"_test = [] {
-    // Setup
-    hal::inert_adc24 inert(0x12'3456);
-    hal::adc24& adc = inert;
-
-    // Exercise + Verify
-    expect(that % 0x12'3456 == adc.read());
-    expect(that % 0x12'3456 == adc.read());
-  };
-
-  "inert_adc24 saturates values above 24 bits"_test = [] {
-    // Setup
-    hal::inert_adc24 inert(0xFFFF'FFFF);
-    hal::adc24& adc = inert;
-
-    // Exercise
-    auto const value = adc.read();
-
-    // Verify
-    expect(that % hal::inert_adc24::max == value);
-    expect(that % 0xFF'FFFF == value);
+    expect(that % 0x1234 == adc.read().value());
+    expect(that % 0x1234 == adc.read().value());
   };
 }
 

@@ -32,7 +32,8 @@ import scatter_span;
  *   static hal::lambda_adc16 adc([] {
  *     // A 12-bit reading, upscaled to 16 bits as hal::adc16 requires
  *     auto const sample = static_cast<hal::u16>(vendor_adc_read(3));
- *     return static_cast<hal::u16>((sample << 4U) | (sample >> 8U));
+ *     return hal::upercent16(
+ *       static_cast<hal::u16>((sample << 4U) | (sample >> 8U)));
  *   });
  *   return adc;
  * }
@@ -41,9 +42,9 @@ import scatter_span;
  * They also control what a driver reads, from a test or a simulation:
  *
  * ```cpp
- * hal::u16 level = 0x8000;
+ * hal::upercent16 level = 0.5f;
  * hal::lambda_adc16 battery([&level] { return level; });
- * level = 0x4000;  // the next read() returns 0x4000
+ * level = 0.25f;  // the next read() returns 25%
  * ```
  *
  * An interface with several functions takes one callable per function, given
@@ -82,14 +83,14 @@ namespace hal::inline v6 {
  * @brief A `hal::adc16` whose `read()` calls a callable
  *
  * ```cpp
- * hal::lambda_adc16 adc([] { return hal::u16{ 0x8000 }; });
+ * hal::lambda_adc16 adc([] { return hal::upercent16(0.5f); });
  * ```
  *
- * @tparam Read - callable as `hal::u16()`; returns the sample, upscaled to 16
- * bits
+ * @tparam Read - callable as `hal::upercent16()`; returns the sample, upscaled
+ * to 16 bits
  */
 export template<class Read>
-  requires hal::callable<Read, hal::u16()>
+  requires hal::callable<Read, hal::upercent16()>
 class lambda_adc16 final : public hal::adc16
 {
 public:
@@ -102,48 +103,9 @@ public:
   }
 
 private:
-  hal::u16 driver_read() override
+  hal::upercent16 driver_read() override
   {
     return m_read();
-  }
-
-  Read m_read;
-};
-
-/**
- * @ingroup LambdaAdapters
- * @brief A `hal::adc24` whose `read()` calls a callable
- *
- * ```cpp
- * hal::lambda_adc24 adc([] { return hal::u32{ 0x80'0000 }; });
- * ```
- *
- * `hal::adc24::read()` promises at most 2^24 - 1, so larger values saturate
- * at `max`.
- *
- * @tparam Read - callable as `hal::u32()`; returns the sample, upscaled to 24
- * bits
- */
-export template<class Read>
-  requires hal::callable<Read, hal::u32()>
-class lambda_adc24 final : public hal::adc24
-{
-public:
-  /// The largest value a 24-bit ADC reads
-  static constexpr hal::u32 max = (hal::u32{ 1 } << 24U) - 1U;
-
-  /**
-   * @param p_read - called by every `read()`
-   */
-  constexpr explicit lambda_adc24(Read p_read)
-    : m_read(std::move(p_read))
-  {
-  }
-
-private:
-  hal::u32 driver_read() override
-  {
-    return std::min(m_read(), max);
   }
 
   Read m_read;

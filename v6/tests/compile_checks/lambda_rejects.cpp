@@ -17,7 +17,7 @@
 import hal;
 import hal.util;
 
-// A lambda returning int doesn't silently narrow into a u16 sample.
+// A lambda returning int doesn't silently become a percentage.
 void int_returning_lambda()
 {
   // expected-error@+1 {{no viable constructor or deduction guide}}
