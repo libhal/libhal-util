@@ -171,4 +171,41 @@ export template<class Out = void, class In>
                                           : (first + offset));
   }
 }
+
+/**
+ * @ingroup Rescale
+ * @brief Move a percentage onto a range
+ *
+ * 0% goes to `p_to.first`, 100% to `p_to.last`, and everything between in
+ * proportion. A percentage already has its scale, so it needs no `hal::scale`:
+ *
+ * ```cpp
+ * using namespace mp_units::angular::unit_symbols;
+ *
+ * hal::upercent16 const position = 0.5f;
+ * // The position of a knob that turns 270 degrees: 135 deg
+ * auto const angle = hal::rescale(position, { 0, 270 }) * deg;
+ * // Into another type: name it
+ * auto const steering = hal::rescale<hal::i16>(position, { -90, 90 });
+ * ```
+ *
+ * Integers round to the nearest value.
+ *
+ * @tparam Out - the type of the range and the result: an integer of 32 bits
+ * or fewer, or a floating point type. Defaults to the percentage's type.
+ * @tparam T - the integer that holds the percentage, deduced
+ * @param p_percent - the percentage
+ * @param p_to - the range to move it onto
+ * @return rescale_t<Out, T> - the value on the range
+ */
+export template<class Out = void, std::unsigned_integral T>
+  requires((sizeof(T) <= 4) and ((std::integral<rescale_t<Out, T>> and
+                                  (sizeof(rescale_t<Out, T>) <= 4)) or
+                                 std::floating_point<rescale_t<Out, T>>))
+[[nodiscard]] constexpr rescale_t<Out, T> rescale(hal::upercent<T> p_percent,
+                                                  range<rescale_t<Out, T>> p_to)
+{
+  return hal::rescale<Out>(
+    hal::scale<T>{ p_percent.value(), hal::upercent<T>::full }, p_to);
+}
 }  // namespace hal::inline v6

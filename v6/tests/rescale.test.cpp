@@ -80,6 +80,27 @@ static_assert(
   std::is_same_v<decltype(rescale<hal::i16>(scale{ 1, 2 }, { 0, 10 })),
                  hal::i16>);
 
+// Percentages: 0%, 100%, and the two values nearest to the middle
+static_assert(rescale(hal::upercent16(0), { 1000, 2000 }) == 1000);
+static_assert(rescale(hal::upercent16(65'535), { 1000, 2000 }) == 2000);
+static_assert(rescale(hal::upercent16(32'767), { 0, 270 }) == 135);
+static_assert(rescale(hal::upercent16(32'768), { 0, 270 }) == 135);
+// The full range gives back the value
+static_assert(rescale(hal::upercent16(12'345), { 0, 65'535 }) == 12'345);
+// Reversed, and into another type
+static_assert(rescale(hal::upercent16(0.25f), { 100, 0 }) == 75);
+static_assert(rescale<hal::i16>(hal::upercent16(0), { -90, 90 }) == -90);
+static_assert(rescale<hal::i16>(hal::upercent16(65'535), { -90, 90 }) == 90);
+static_assert(rescale<float>(hal::upercent16(65'535), { 0.0f, 3.3f }) == 3.3f);
+// 8 and 32-bit percentages
+static_assert(rescale(hal::upercent8(255), { 10, 20 }) == 20);
+static_assert(rescale(hal::upercent32(0.5f), { 0, 3'300'000 }) == 1'650'000);
+// The same result as a scale that ends at 65,535
+static_assert(rescale(hal::upercent16(54'321), { 0, 6'600 }) ==
+              rescale(scale{ 54'321, 65'535 }, { 0, 6'600 }));
+static_assert(
+  std::is_same_v<decltype(rescale(hal::upercent16(0), { 0, 10 })), hal::u16>);
+
 void rescale_test()
 {
   using namespace boost::ut;
@@ -133,6 +154,19 @@ void rescale_test()
       expect(that % 7 ==
              rescale<hal::u16>(scale<float>{ nan, 0.0f, 1.0f }, { 7, 9 }));
     };
+  };
+
+  "hal::rescale() with a percentage at run time"_test = []() {
+    // Setup
+    hal::u16 volatile reading = 0x8000;
+
+    // Exercise
+    auto const degrees = rescale(hal::upercent16(reading), { 0, 270 });
+    auto const reversed = rescale(hal::upercent16(reading), { 270, 0 });
+
+    // Verify
+    expect(that % 135 == degrees);
+    expect(that % 135 == reversed);
   };
 
   "hal::rescale() with integers at run time"_test = []() {
