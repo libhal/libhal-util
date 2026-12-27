@@ -24,6 +24,17 @@ import hal;
 namespace hal::inline v6 {
 /**
  * @ingroup Rescale
+ * @brief A number that `hal::rescale()` can compute with: an integer of 32 bits
+ * or fewer, or a floating point type
+ *
+ * @tparam T - the type to check
+ */
+export template<class T>
+concept rescalable =
+  (std::integral<T> and (sizeof(T) <= 4)) or std::floating_point<T>;
+
+/**
+ * @ingroup Rescale
  * @brief The end points of a range, from `first` to `last`
  *
  * `hal::rescale()` moves a value onto a range: the bottom of the value's
@@ -32,7 +43,7 @@ namespace hal::inline v6 {
  *
  * @tparam T - the type of the end points
  */
-export template<class T>
+export template<rescalable T>
 struct range
 {
   /**
@@ -92,10 +103,7 @@ using rescale_t = std::conditional_t<std::is_void_v<Out>, In, Out>;
  * @param p_to - the range to move it onto
  * @return rescale_t<Out, In> - the value on the range
  */
-export template<class Out = void, class In>
-  requires((std::integral<rescale_t<Out, In>> and
-            (sizeof(rescale_t<Out, In>) <= 4)) or
-           std::floating_point<rescale_t<Out, In>>)
+export template<class Out = void, rescalable In>
 [[nodiscard]] constexpr rescale_t<Out, In> rescale(
   hal::scale<In> p_scale,
   range<rescale_t<Out, In>> p_to)
@@ -170,5 +178,39 @@ export template<class Out = void, class In>
     return static_cast<out_t>((delta < 0) ? (first - offset)
                                           : (first + offset));
   }
+}
+
+/**
+ * @ingroup Rescale
+ * @brief Move a percentage onto a range
+ *
+ * 0% goes to `p_to.first`, 100% to `p_to.last`, and everything between in
+ * proportion. A percentage already has its scale, so it needs no `hal::scale`:
+ *
+ * ```cpp
+ * using namespace mp_units::angular::unit_symbols;
+ *
+ * hal::upercent16 const position = 0.5f;
+ * // The position of a knob that turns 270 degrees: 135 deg
+ * auto const angle = hal::rescale(position, { 0, 270 }) * deg;
+ * // Into another type: name it
+ * auto const steering = hal::rescale<hal::i16>(position, { -90, 90 });
+ * ```
+ *
+ * Integers round to the nearest value.
+ *
+ * @tparam Out - the type of the range and the result: an integer of 32 bits
+ * or fewer, or a floating point type. Defaults to the percentage's type.
+ * @tparam T - the integer that holds the percentage, deduced
+ * @param p_percent - the percentage
+ * @param p_to - the range to move it onto
+ * @return rescale_t<Out, T> - the value on the range
+ */
+export template<class Out = void, rescalable T>
+[[nodiscard]] constexpr rescale_t<Out, T> rescale(hal::upercent<T> p_percent,
+                                                  range<rescale_t<Out, T>> p_to)
+{
+  return hal::rescale<Out>(
+    hal::scale<T>{ p_percent.value(), hal::upercent<T>::full }, p_to);
 }
 }  // namespace hal::inline v6
