@@ -34,9 +34,49 @@ void inert_adc_test()
   };
 }
 
+void inert_output_pin_test()
+{
+  using namespace boost::ut;
+
+  "inert_output_pin is low at first"_test = [] {
+    // Setup
+    hal::inert_output_pin inert;
+    hal::output_pin& pin = inert;
+
+    // Exercise + Verify
+    expect(that % false == pin.level());
+  };
+
+  "inert_output_pin returns the last level"_test = [] {
+    // Setup
+    hal::inert_output_pin inert;
+    hal::output_pin& pin = inert;
+
+    // Exercise + Verify
+    pin.level(true);
+    expect(that % true == pin.level());
+    pin.level(false);
+    expect(that % false == pin.level());
+  };
+
+  "inert_output_pin keeps its level when it's configured"_test = [] {
+    // Setup
+    hal::inert_output_pin inert;
+    hal::output_pin& pin = inert;
+    pin.level(true);
+
+    // Exercise
+    pin.configure({ .resistor = hal::pin_resistor::none, .open_drain = true });
+
+    // Verify
+    expect(that % true == pin.level());
+  };
+}
+
 }  // namespace
 
 int main()
 {
   inert_adc_test();
+  inert_output_pin_test();
 }

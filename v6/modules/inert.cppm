@@ -21,9 +21,10 @@ import hal;
 /**
  * @defgroup InertDrivers Inert drivers
  *
- * Implementations of libhal interfaces that do nothing and return fixed
- * values. They stand in for hardware an application doesn't have, such as a
- * board without a sensor, and make placeholders in demos and resource lists.
+ * Implementations of libhal interfaces that control no hardware. Inputs return
+ * a fixed value, and outputs only remember what they were set to. They stand in
+ * for hardware an application doesn't have, such as a board without a sensor,
+ * and make placeholders in demos and resource lists.
  */
 
 namespace hal::inline v6 {
@@ -55,5 +56,43 @@ private:
   }
 
   hal::upercent16 m_value;
+};
+
+/**
+ * @ingroup InertDrivers
+ * @brief A `hal::output_pin` that controls nothing
+ *
+ * `level()` returns the last level that was set, as the interface promises.
+ * Before that, it's low. `configure()` accepts every setting and does nothing.
+ *
+ * For example, it can replace the status LED of a board that has none, or whose
+ * pin driver isn't written yet:
+ *
+ * ```cpp
+ * hal::inert_output_pin led;
+ * led.level(true);
+ * ```
+ */
+export class inert_output_pin final : public hal::output_pin
+{
+public:
+  constexpr inert_output_pin() = default;
+
+private:
+  void driver_configure(hal::pin_settings const&) override
+  {
+  }
+
+  bool driver_level() override
+  {
+    return m_level;
+  }
+
+  void driver_level(bool p_high) override
+  {
+    m_level = p_high;
+  }
+
+  bool m_level = false;
 };
 }  // namespace hal::inline v6
