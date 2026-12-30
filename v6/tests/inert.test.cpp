@@ -38,13 +38,22 @@ void inert_output_pin_test()
 {
   using namespace boost::ut;
 
-  "inert_output_pin is low at first"_test = [] {
+  "inert_output_pin defaults to low at first"_test = [] {
     // Setup
     hal::inert_output_pin inert;
     hal::output_pin& pin = inert;
 
     // Exercise + Verify
     expect(that % false == pin.level());
+  };
+
+  "inert_output_pin state is set by constructor"_test = [] {
+    // Setup
+    hal::inert_output_pin inert(true);
+    hal::output_pin& pin = inert;
+
+    // Exercise + Verify
+    expect(that % true == pin.level());
   };
 
   "inert_output_pin returns the last level"_test = [] {

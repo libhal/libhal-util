@@ -63,7 +63,8 @@ private:
  * @brief A `hal::output_pin` that controls nothing
  *
  * `level()` returns the last level that was set, as the interface promises.
- * Before that, it's low. `configure()` accepts every setting and does nothing.
+ * `configure()` accepts every setting and does nothing.
+ * `level(bool)` changes the pin level
  *
  * For example, it can replace the status LED of a board that has none, or whose
  * pin driver isn't written yet:
@@ -76,7 +77,15 @@ private:
 export class inert_output_pin final : public hal::output_pin
 {
 public:
-  constexpr inert_output_pin() = default;
+  /**
+   * @brief Construct inert output pin
+   *
+   * @param p_initial_level - the initial output pin level state
+   */
+  constexpr inert_output_pin(bool p_initial_level = false)
+    : m_level(p_initial_level)
+  {
+  }
 
 private:
   void driver_configure(hal::pin_settings const&) override
