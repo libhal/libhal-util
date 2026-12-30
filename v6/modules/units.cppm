@@ -65,13 +65,14 @@ export [[nodiscard]] constexpr hal::u64 cycles_per(
   // fit in 32 bits.
   hal::u64 const frequency = p_source.numerical_value_in(hertz::unit);
   auto const counts = static_cast<hal::u64>(p_duration.count());
-  auto const seconds = counts / counts_per_second;
-  auto const rest = counts % counts_per_second;
+  auto const seconds =
+    hal::divide<hal::rounding::floor, counts_per_second>(counts);
+  auto const rest = counts - (seconds * counts_per_second);
   if (seconds > max_seconds) {
     return std::numeric_limits<hal::u64>::max();
   }
-  auto const rest_cycles = hal::divide<hal::rounding::ceil, hal::u64>(
-    { .num = rest * frequency, .den = counts_per_second });
+  auto const rest_cycles =
+    hal::divide<hal::rounding::ceil, counts_per_second>(rest * frequency);
   return (seconds * frequency) + rest_cycles;
 }
 
@@ -161,7 +162,7 @@ export [[nodiscard]] constexpr hal::time_duration duration_from_cycles(
   constexpr auto max_counts =
     static_cast<hal::u64>(hal::time_duration::max().count());
 
-  hal::u64 const frequency = p_source.numerical_value_in(hertz::unit);
+  hal::u32 const frequency = p_source.numerical_value_in(hertz::unit);
   if (frequency == 0) {
     return (p_cycles == 0) ? hal::time_duration::zero()
                            : hal::time_duration::max();
@@ -171,17 +172,17 @@ export [[nodiscard]] constexpr hal::time_duration duration_from_cycles(
   // billion cycles. Whole seconds, plus the counts in the cycles left over,
   // can't: fewer cycles are left over than the frequency, which fits in 32
   // bits.
-  auto const seconds = p_cycles / frequency;
-  auto const rest = p_cycles % frequency;
+  auto const [seconds, rest] =
+    detail::divide_by_u32({ .num = p_cycles, .den = frequency });
   // From the last whole second that fits on, the duration could pass max().
   // max() itself is never shorter than the cycles take.
   if (seconds >= (max_counts / counts_per_second)) {
     return hal::time_duration::max();
   }
-  auto const rest_counts =
-    ((rest * counts_per_second) + (frequency - 1)) / frequency;
+  auto const rest_counts = detail::divide_by_u32(
+    { .num = (rest * counts_per_second) + (frequency - 1), .den = frequency });
   return hal::time_duration(static_cast<hal::time_duration::rep>(
-    (seconds * counts_per_second) + rest_counts));
+    (seconds * counts_per_second) + rest_counts.quotient));
 }
 
 /**

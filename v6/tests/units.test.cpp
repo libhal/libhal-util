@@ -171,6 +171,68 @@ void units_test()
            hal::duration_from_cycles(72'000'000 * si::hertz, 43'200'000'000));
   };
 
+  "duration_from_cycles and cycles_per match a 64-bit division"_test = []() {
+    // Setup
+    constexpr hal::u64 second = 1'000'000'000;
+    constexpr auto frequencies = std::to_array<hal::u32>({
+      1,
+      2,
+      3,
+      999,
+      1'000,
+      32'768,
+      65'535,
+      65'536,
+      65'537,
+      8'000'000,
+      72'000'000,
+      99'999'999,
+      480'000'000,
+      1'000'000'000,
+      2'147'483'647,
+      2'147'483'648,
+      4'294'901'760,
+      4'294'967'295,
+    });
+    // The same values on every run, so that a failure can be repeated
+    // NOLINTNEXTLINE(bugprone-random-generator-seed)
+    std::mt19937_64 random(1);
+    int wrong = 0;
+
+    // Exercise
+    for (hal::u32 i = 0; i < 200'000; i++) {
+      auto const frequency = (i % 2U) == 0
+                               ? frequencies[(i / 2U) % frequencies.size()]
+                               : static_cast<hal::u32>(random() >> 32U) | 1U;
+      // At most 2^33 seconds, so that nothing below overflows, with every
+      // number of bits
+      hal::u64 const amount = random() >> (1U + (random() % 63U));
+
+      if ((amount / frequency) < (hal::u64{ 1 } << 33U)) {
+        hal::u64 const rest = amount % frequency;
+        hal::u64 const expected =
+          ((amount / frequency) * second) +
+          (((rest * second) + (frequency - 1U)) / frequency);
+        auto const actual =
+          hal::duration_from_cycles(frequency * si::hertz, amount);
+        wrong += std::cmp_equal(actual.count(), expected) ? 0 : 1;
+      }
+      if ((amount / second) < (hal::u64{ 1 } << 32U)) {
+        hal::u64 const rest = amount % second;
+        hal::u64 const expected =
+          ((amount / second) * frequency) +
+          (((rest * frequency) + (second - 1U)) / second);
+        auto const actual =
+          hal::cycles_per(frequency * si::hertz,
+                          hal::time_duration(static_cast<hal::i64>(amount)));
+        wrong += actual == expected ? 0 : 1;
+      }
+    }
+
+    // Verify
+    expect(that % 0 == wrong);
+  };
+
   "duration_from_cycles rounds up, so the duration is never shorter"_test =
     []() {
       // 33,333 cycles at 14 MHz take 2,380,928.57 ns
