@@ -93,7 +93,7 @@ class libhal_util_conan(ConanFile):
     def requirements(self):
         # libhal v5 is only released as pre-releases (5.0.0-alpha.N) so far.
         # Remove include_prerelease once 5.0.0 is published.
-        # 5.0.0-alpha.47 changed the layout of libhal's exceptions.
+        # 5.0.0-alpha.50 changed the interface of libhal's waiters.
         self.requires("libhal/[>=5.0.0-alpha.50 <6, include_prerelease]")
 
     def layout(self):
