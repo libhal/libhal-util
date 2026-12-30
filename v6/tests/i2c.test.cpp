@@ -561,11 +561,11 @@ private:
   void driver_block() override
   {
   }
-  hal::u64 driver_start_timeout(hal::time_duration) override
+  time_point driver_now() override
   {
-    return 0;
+    return time_point{};
   }
-  bool driver_block_until(timeout&) override
+  bool driver_block_until(time_point) override
   {
     return true;
   }

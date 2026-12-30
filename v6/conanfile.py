@@ -94,7 +94,7 @@ class libhal_util_conan(ConanFile):
         # libhal v5 is only released as pre-releases (5.0.0-alpha.N) so far.
         # Remove include_prerelease once 5.0.0 is published.
         # 5.0.0-alpha.47 changed the layout of libhal's exceptions.
-        self.requires("libhal/[>=5.0.0-alpha.48 <6, include_prerelease]")
+        self.requires("libhal/[>=5.0.0-alpha.50 <6, include_prerelease]")
 
     def layout(self):
         build_path = Path("build") / (
