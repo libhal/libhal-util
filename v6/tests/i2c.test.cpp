@@ -552,16 +552,20 @@ void thread_safe_i2c_test()
 hal::u64 fake_uptime = 0;
 std::vector<hal::time_duration> sleeps;
 
-class sleep_advances_clock final : public hal::blocking_waiter
+class sleep_advances_clock final : public hal::waiter
 {
 private:
   void driver_notify() noexcept override
   {
   }
-  void driver_block() override
+  void driver_wait() override
   {
   }
-  bool driver_block_for(hal::time_duration) override
+  time_point driver_now() override
+  {
+    return time_point{};
+  }
+  bool driver_wait_until(time_point) override
   {
     return true;
   }
@@ -577,7 +581,7 @@ private:
   }
 };
 
-hal::blocking_waiter& fake_waiter()
+hal::waiter& fake_waiter()
 {
   static sleep_advances_clock waiter;
   return waiter;
