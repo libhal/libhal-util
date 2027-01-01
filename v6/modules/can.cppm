@@ -319,6 +319,23 @@ class can_interrupt_dispatcher;
  *
  * Only a dispatcher can create slots; get them from its `operator[]`. Every
  * dispatcher, whatever its slot count, uses this one type.
+ *
+ * To choose which messages a slot passes to its callback, pass a
+ * `hal::can_receive_filter` to `on_receive()`:
+ *
+ * ```cpp
+ * hal::can_interrupt_dispatcher<2> dispatcher(can_interrupt);
+ *
+ * // Only ID 0x120
+ * auto const motor_subscription =
+ *   dispatcher[0].on_receive(motor, { .id = 0x120, .mask = 0x1FFF'FFFF });
+ *
+ * // No filter: every message
+ * auto const logger_subscription = dispatcher[1].on_receive(logger);
+ * ```
+ *
+ * To change the filter, call `reset()` on the subscription, then call
+ * `on_receive()` with the new filter.
  */
 export class can_interrupt_slot final : public can_interrupt
 {
@@ -378,17 +395,15 @@ private:
  * @brief Shares one CAN receive interrupt among several subscribers
  * @ingroup CAN_Utilities
  *
- * `hal::can_interrupt` accepts one subscriber at a time. The dispatcher
- * subscribes once to a real `hal::can_interrupt`, for every message, and
- * provides `SlotCount` slots. Each slot is a `hal::can_interrupt_slot`, a
- * `hal::can_interrupt` for one subscriber, and each subscriber passes its own
- * `hal::can_receive_filter` when it subscribes, the same as with a real
- * interrupt.
+ * A `hal::can_interrupt` holds one callback at a time. The dispatcher registers
+ * itself as that callback and provides `SlotCount` slots. Each slot is a
+ * `hal::can_interrupt` with its own callback and its own
+ * `hal::can_receive_filter`.
  *
- * Each received message is passed, in slot order and in interrupt context, to
- * the subscriber of every slot whose filter passes it. This filters in
- * software after any hardware filter, so it only sees messages the hardware
- * already accepted.
+ * When a message is received, the driver's interrupt handler calls the
+ * dispatcher. The dispatcher checks the filter of each slot, in slot order, and
+ * calls the slot's callback if the message passes. If the CAN controller's
+ * hardware filters reject a message, then it never reaches the dispatcher.
  *
  * Neither the dispatcher nor its slots may outlive the real interrupt, and
  * the slots may not outlive the dispatcher.
@@ -397,10 +412,12 @@ private:
  *
  * ```cpp
  * hal::can_interrupt_dispatcher<2> dispatcher(can_interrupt);
- * // Each driver subscribes with the filter for the IDs it handles.
+ * // Each driver calls on_receive() on its slot, with a filter for its own IDs
  * motor_controller motor(dispatcher[0]);
  * bus_logger logger(dispatcher[1]);
  * ```
+ *
+ * See `hal::can_interrupt_slot` for how to pass a filter to a slot.
  *
  * @tparam SlotCount - number of slots
  */
@@ -411,9 +428,7 @@ public:
   /**
    * @brief Subscribe to a CAN receive interrupt and provide its slots
    *
-   * @warning Never construct the dispatcher from an interrupt service
-   * routine. It subscribes to the interrupt, which throws
-   * `hal::subscription_busy` if the interrupt already has a subscriber.
+   * @pre Not constructed in an interrupt handler or a callback.
    *
    * @param p_interrupt - the CAN receive interrupt to share
    * @throws hal::subscription_busy - if the interrupt already has a subscriber
