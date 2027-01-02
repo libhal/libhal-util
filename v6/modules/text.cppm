@@ -84,28 +84,33 @@ export template<std::integral T, char_range Range>
   }
 
   // Convert each digit as it's read, which needs no buffer, unlike
-  // std::from_chars
-  T value{};
+  // std::from_chars. The digits are counted without the sign, because the
+  // lowest T has no positive counterpart.
+  using magnitude = std::make_unsigned_t<T>;
+  constexpr auto lowest = static_cast<magnitude>(std::numeric_limits<T>::min());
+  constexpr auto highest =
+    static_cast<magnitude>(std::numeric_limits<T>::max());
+  // For an i8, these are 128 and 127
+  magnitude const limit = negative ? lowest : highest;
+
+  magnitude value = 0;
   bool has_digits = false;
   bool fits = true;
   // An integer that doesn't fit is still read to its end, so that the next read
   // doesn't take the rest of it for another integer
   while ((next != last) and is_digit(*next)) {
-    auto const digit = static_cast<T>(*next - '0');
+    auto const digit = static_cast<magnitude>(*next - '0');
     has_digits = true;
-    fits = fits and not __builtin_mul_overflow(value, T{ 10 }, &value);
-    // A negative integer counts down, because the lowest T has no positive
-    // counterpart
     fits =
-      fits and not(negative ? __builtin_sub_overflow(value, digit, &value)
-                            : __builtin_add_overflow(value, digit, &value));
+      fits and (value <= (limit / 10)) and (digit <= (limit - (value * 10)));
+    value = static_cast<magnitude>((value * 10) + digit);
     ++next;
   }
 
   if (not has_digits or not fits) {
     return std::nullopt;
   }
-  return value;
+  return static_cast<T>(negative ? (0 - value) : value);
 }
 
 /**
@@ -155,8 +160,9 @@ export template<char_range Range>
     if (p_buffer[length - 1] == p_ending[matched]) {
       matched++;
     } else {
-      // A shorter part of the ending can still match: after "\r\r", the second
-      // '\r' can be the start of "\r\n"
+      // A shorter part of the ending can still match. For example, "--->" ends
+      // with "-->": the third '-' isn't the '>' that should come next, but the
+      // newest two are the start of the ending.
       while (not std::ranges::equal(p_buffer.subspan(length - matched, matched),
                                     p_ending | std::views::take(matched))) {
         matched--;
