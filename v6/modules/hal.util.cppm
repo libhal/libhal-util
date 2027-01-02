@@ -32,5 +32,6 @@ export import :rescale;
 export import :serial;
 export import :spi;
 export import :steady_clock;
+export import :text;
 export import :to_array;
 export import :units;

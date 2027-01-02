@@ -35,6 +35,8 @@ General utilities
      - :doc:`Bit operations <bit>`, :doc:`Bit ranges <bit_ranges>`
    * - Data conversion
      - :doc:`Byte views <as_bytes>`, :doc:`Enums <enum>`, :doc:`Arrays <to_array>`
+   * - Text
+     - :doc:`Reading text <text>`
    * - Math and quantities
      - :doc:`Math <math>`, :doc:`Comparison <comparison>`, :doc:`Rescale <rescale>`, :doc:`Units <units>`
    * - State and counting
@@ -68,5 +70,6 @@ General utilities
    math
    overflow_counter
    rescale
+   text
    to_array
    units

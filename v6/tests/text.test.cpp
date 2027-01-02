@@ -1,0 +1,160 @@
+// Copyright 2026 Khalil Estell and the libhal contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <boost/ut.hpp>
+
+import std;
+
+import hal;
+import hal.util;
+
+namespace {
+using namespace std::literals;
+
+void read_integer_test()
+{
+  using namespace boost::ut;
+
+  "[success] read_integer() skips to the integer"_test = []() {
+    // Exercise + Verify
+    expect(hal::read_integer<int>("42"sv) == 42);
+    expect(hal::read_integer<int>("speed: -15 mm/s"sv) == -15);
+    expect(hal::read_integer<hal::u8>("+007,"sv) == hal::u8{ 7 });
+    expect(hal::read_integer<int>("4.5"sv) == 4);
+  };
+
+  "[success] read_integer() reads the limits of each type"_test =
+    []<typename T>() {
+      // Setup
+      auto const lowest = std::to_string(std::numeric_limits<T>::min());
+      auto const highest = std::to_string(std::numeric_limits<T>::max());
+
+      // Exercise + Verify
+      expect(hal::read_integer<T>(lowest) == std::numeric_limits<T>::min());
+      expect(hal::read_integer<T>(highest) == std::numeric_limits<T>::max());
+      // One digit more
+      expect(hal::read_integer<T>(highest + "0") == std::nullopt);
+    } |
+    std::tuple<hal::i8,
+               hal::u8,
+               hal::i16,
+               hal::u16,
+               hal::i32,
+               hal::u32,
+               hal::i64,
+               hal::u64>{};
+
+  "[failure] read_integer() rejects an integer that doesn't fit"_test = []() {
+    // Exercise + Verify
+    expect(hal::read_integer<hal::u8>("256"sv) == std::nullopt);
+    expect(hal::read_integer<hal::i8>("-129"sv) == std::nullopt);
+    expect(hal::read_integer<hal::u32>("-1"sv) == std::nullopt);
+  };
+
+  "[failure] read_integer() rejects an integer that is too long"_test = []() {
+    // Exercise + Verify
+    // The first characters alone would be a valid integer
+    expect(hal::read_integer<int>("0000000000000042"sv) == std::nullopt);
+  };
+
+  "[failure] read_integer() rejects text that isn't an integer"_test = []() {
+    // Exercise + Verify
+    expect(hal::read_integer<int>(""sv) == std::nullopt);
+    expect(hal::read_integer<int>("ERROR"sv) == std::nullopt);
+    expect(hal::read_integer<int>("-"sv) == std::nullopt);
+    expect(hal::read_integer<int>("12-34"sv) == std::nullopt);
+  };
+
+  "[success] read_integer() continues after the last one"_test = []() {
+    // Setup
+    std::istringstream stream("12,x,99999999999999999999,-3;");
+    auto const chars = std::ranges::subrange(
+      std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+
+    // Exercise
+    auto const first = hal::read_integer<int>(chars);
+    auto const too_long = hal::read_integer<int>(chars);
+    auto const last = hal::read_integer<int>(chars);
+
+    // Verify
+    expect(first == 12);
+    expect(too_long == std::nullopt);
+    expect(last == -3);
+  };
+}
+
+void read_until_test()
+{
+  using namespace boost::ut;
+
+  "[success] read_until() returns the text before the ending"_test = []() {
+    // Setup
+    std::array<char, 16> buffer{};
+
+    // Exercise + Verify
+    expect(hal::read_until("speed:42"sv, ":", buffer) == "speed"sv);
+    expect(hal::read_until("ready\r\nOK\r\n"sv, "\r\nOK", buffer) == "ready"sv);
+    expect(hal::read_until(":42"sv, ":", buffer) == ""sv);
+    expect(hal::read_until("42"sv, "", buffer) == ""sv);
+  };
+
+  "[success] read_until() finds an ending after part of itself"_test = []() {
+    // Setup
+    std::array<char, 16> buffer{};
+
+    // Exercise + Verify
+    expect(hal::read_until("\r\r\nOK"sv, "\r\nOK", buffer) == "\r"sv);
+  };
+
+  "[success] read_until() fills the whole buffer"_test = []() {
+    // Setup
+    std::array<char, 4> buffer{};
+
+    // Exercise + Verify
+    expect(hal::read_until("abc:"sv, ":", buffer) == "abc"sv);
+  };
+
+  "[failure] read_until() runs out of room or characters"_test = []() {
+    // Setup
+    std::array<char, 4> buffer{};
+
+    // Exercise + Verify
+    expect(hal::read_until("abcd:"sv, ":", buffer) == std::nullopt);
+    expect(hal::read_until("abc"sv, ":", buffer) == std::nullopt);
+    expect(hal::read_until("abc:"sv, ":", {}) == std::nullopt);
+  };
+
+  "[success] read_until() leaves the rest for the next read"_test = []() {
+    // Setup
+    std::istringstream stream("turn:-15}");
+    auto const chars = std::ranges::subrange(
+      std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    std::array<char, 16> buffer{};
+
+    // Exercise
+    auto const name = hal::read_until(chars, ":", buffer);
+    auto const value = hal::read_integer<int>(chars);
+
+    // Verify
+    expect(name == "turn"sv);
+    expect(value == -15);
+  };
+}
+}  // namespace
+
+int main()
+{
+  read_integer_test();
+  read_until_test();
+}
