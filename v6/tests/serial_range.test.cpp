@@ -336,7 +336,7 @@ void serial_range_test()
       std::views::take_while([](char p_letter) { return p_letter != ','; }));
     // take_while left the ','
     auto const second = read(range, 4);
-    // take is in front, because filter reads on until its next match
+    // take is in front, because filter reads on after its last match
     auto const third = std::ranges::to<std::string>(
       range | std::views::take(5) | std::views::filter(std::not_fn(is_space)) |
       std::views::transform(upper));
@@ -430,7 +430,7 @@ void serial_range_test()
     expect(read(range, 16) == "0123456789abcdef"s);
 
     bench.serial.receive("0123456789abcdefg");
-    expect(throws<hal::io_error>([&]() { read(range, 1); }));
+    expect(throws<hal::no_buffer_space>([&]() { read(range, 1); }));
     // Everything that had arrived is skipped
     bench.serial.receive("new");
     expect(read(range, 3) == "new"s);
@@ -444,7 +444,7 @@ void serial_range_test()
     bench.serial.during_next_read = "0123456789abcdef";
 
     // Exercise + Verify
-    expect(throws<hal::io_error>([&]() { read(range, 1); }));
+    expect(throws<hal::no_buffer_space>([&]() { read(range, 1); }));
   };
 
   "[failure] the interrupt has one subscription"_test = []() {

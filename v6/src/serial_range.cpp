@@ -56,7 +56,7 @@ char serial_range::peek()
   m_received = m_serial->receive_count();
   if ((m_received - m_next) > buffer.size()) {
     m_next = m_received;
-    throw hal::io_error(this);
+    throw hal::no_buffer_space(this);
   }
   return value;
 }

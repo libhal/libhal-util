@@ -55,8 +55,11 @@ namespace hal::inline v6 {
  *
  * - These standard views work: `take`, `take_while`, `drop`, `drop_while`,
  *   `filter`, `transform` and `lazy_split`.
- * - `filter` reads on until its next match, even after the last one you need.
- *   So put `take` in front of it: `received | take(5) | filter(is_digit)`.
+ * - Put `take` in front of `filter`: `received | take(5) | filter(is_digit)`.
+ *   After each match, `filter` reads on until the next one. So with
+ *   `filter(is_digit) | take(3)`, everything between the third digit and the
+ *   fourth is lost, and it can time out waiting for the fourth. `stride` reads
+ *   on in the same way.
  * - Anything that has to go back doesn't compile, such as `split`, `reverse`,
  *   `slide` and `std::ranges::search`.
  * - The range never ends, so an algorithm needs another reason to stop, such as
@@ -78,8 +81,8 @@ namespace hal::inline v6 {
  * # Lost bytes
  *
  * If more bytes arrive than the port's receive buffer holds before they're
- * read, the oldest are lost. Reading a lost byte throws `hal::io_error`. Then
- * the range continues at the next byte to arrive, which is probably in the
+ * read, the oldest are lost. Reading a lost byte throws `hal::no_buffer_space`.
+ * Then the range continues at the next byte to arrive, which is probably in the
  * middle of a message.
  *
  * Give the port a receive buffer with a size that is a power of two. With
@@ -121,7 +124,7 @@ public:
      *
      * @return char - the byte. Reading again returns the same one.
      * @throws hal::timed_out - if it doesn't arrive in time
-     * @throws hal::io_error - if it was lost
+     * @throws hal::no_buffer_space - if it was lost
      */
     [[nodiscard]] char operator*() const
     {
