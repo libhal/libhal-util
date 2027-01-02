@@ -72,43 +72,37 @@ export template<std::integral T, char_range Range>
   constexpr auto is_digit = [](char p_char) {
     return (p_char >= '0') and (p_char <= '9');
   };
-  // std::from_chars needs the characters in one piece. The longest T has one
-  // more digit than digits10, and a '-'.
-  std::array<char, std::numeric_limits<T>::digits10 + 2> text{};
-  hal::usize length = 0;
 
   auto const last = std::ranges::end(p_chars);
   auto next = std::ranges::find_if(
     std::ranges::begin(p_chars), last, [is_digit](char p_char) {
       return (p_char == '-') or is_digit(p_char);
     });
-  if ((next != last) and (*next == '-')) {
-    text[length] = '-';
-    length++;
+  bool const negative = (next != last) and (*next == '-');
+  if (negative) {
     ++next;
   }
 
-  auto const first_digit = length;
-  while ((next != last) and is_digit(*next)) {
-    // Replace a zero in front, so that zeros don't use up the space
-    if ((length == (first_digit + 1)) and (text[first_digit] == '0')) {
-      length = first_digit;
-    }
-    // Skip the rest of an integer that is too long, so that the next read
-    // doesn't take it for another integer
-    if (length < text.size()) {
-      text[length] = *next;
-    }
-    length++;
-    ++next;
-  }
-  if (length > text.size()) {
-    return std::nullopt;
-  }
-
+  // Convert each digit as it's read, which needs no buffer, unlike
+  // std::from_chars
   T value{};
-  auto const result = std::from_chars(text.data(), text.data() + length, value);
-  if (std::to_underlying(result.ec) != 0) {
+  bool has_digits = false;
+  bool fits = true;
+  // An integer that doesn't fit is still read to its end, so that the next read
+  // doesn't take the rest of it for another integer
+  while ((next != last) and is_digit(*next)) {
+    auto const digit = static_cast<T>(*next - '0');
+    has_digits = true;
+    fits = fits and not __builtin_mul_overflow(value, T{ 10 }, &value);
+    // A negative integer counts down, because the lowest T has no positive
+    // counterpart
+    fits =
+      fits and not(negative ? __builtin_sub_overflow(value, digit, &value)
+                            : __builtin_add_overflow(value, digit, &value));
+    ++next;
+  }
+
+  if (not has_digits or not fits) {
     return std::nullopt;
   }
   return value;

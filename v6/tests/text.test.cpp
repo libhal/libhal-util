@@ -64,6 +64,25 @@ void read_integer_test()
                hal::i64,
                hal::u64>{};
 
+  "[success] read_integer() knows which integers fit"_test = []<typename T>() {
+    // Setup
+    int wrong = 0;
+
+    // Exercise
+    for (int value = -1000; value <= 1000; value++) {
+      auto const result = hal::read_integer<T>(std::to_string(value));
+      auto const expected = std::in_range<T>(value)
+                              ? std::optional<T>(static_cast<T>(value))
+                              : std::nullopt;
+      if (result != expected) {
+        wrong++;
+      }
+    }
+
+    // Verify
+    expect(that % 0 == wrong);
+  } | std::tuple<hal::i8, hal::u8>{};
+
   "[failure] read_integer() rejects an integer that doesn't fit"_test = []() {
     // Exercise + Verify
     expect(hal::read_integer<hal::u8>("256"sv) == std::nullopt);
