@@ -46,15 +46,17 @@ concept char_range = std::ranges::input_range<T> and
  * auto const distance = hal::read_integer<int>("distance: 42 mm"sv);
  * ```
  *
- * The integer starts at the first digit or `-`, and ends before the first
- * character that is neither. So this has to look at the character after the
- * integer, unless the range ends there.
+ * The integer starts at the first digit or `-`, and ends before the next
+ * character that isn't a digit. So this has to look at the character after the
+ * integer, unless the range ends there. Zeros in front don't matter: `007` is
+ * 7.
  *
  * If the range keeps its own position, like a stream does, the next read
  * continues at the character after the integer, even if the integer isn't
  * valid.
  *
- * It doesn't read decimals: `4.5` is the integer 4, and then the integer 5.
+ * It doesn't read decimals: `4.5` is the integer 4, and then the integer 5. In
+ * the same way, `12-34` is the integer 12, and then the integer -34.
  *
  * @tparam T - the type of the integer
  * @param p_chars - the characters to read
@@ -62,14 +64,13 @@ concept char_range = std::ranges::input_range<T> and
  *
  * - there is no integer in the range
  * - it doesn't fit in a `T`, such as -1 for an unsigned type
- * - it has a `-` that isn't in front, such as `12-34`
- * - it's longer than any `T`, because of zeros in front
+ * - there is no digit after the `-`
  */
 export template<std::integral T, char_range Range>
 [[nodiscard]] std::optional<T> read_integer(Range&& p_chars)
 {
-  constexpr auto in_integer = [](char p_char) {
-    return (p_char == '-') or ((p_char >= '0') and (p_char <= '9'));
+  constexpr auto is_digit = [](char p_char) {
+    return (p_char >= '0') and (p_char <= '9');
   };
   // std::from_chars needs the characters in one piece. The longest T has one
   // more digit than digits10, and a '-'.
@@ -77,9 +78,22 @@ export template<std::integral T, char_range Range>
   hal::usize length = 0;
 
   auto const last = std::ranges::end(p_chars);
-  auto next =
-    std::ranges::find_if(std::ranges::begin(p_chars), last, in_integer);
-  while ((next != last) and in_integer(*next)) {
+  auto next = std::ranges::find_if(
+    std::ranges::begin(p_chars), last, [is_digit](char p_char) {
+      return (p_char == '-') or is_digit(p_char);
+    });
+  if ((next != last) and (*next == '-')) {
+    text[length] = '-';
+    length++;
+    ++next;
+  }
+
+  auto const first_digit = length;
+  while ((next != last) and is_digit(*next)) {
+    // Replace a zero in front, so that zeros don't use up the space
+    if ((length == (first_digit + 1)) and (text[first_digit] == '0')) {
+      length = first_digit;
+    }
     // Skip the rest of an integer that is too long, so that the next read
     // doesn't take it for another integer
     if (length < text.size()) {
@@ -93,9 +107,8 @@ export template<std::integral T, char_range Range>
   }
 
   T value{};
-  auto const* const text_end = text.data() + length;
-  auto const result = std::from_chars(text.data(), text_end, value);
-  if ((std::to_underlying(result.ec) != 0) or (result.ptr != text_end)) {
+  auto const result = std::from_chars(text.data(), text.data() + length, value);
+  if (std::to_underlying(result.ec) != 0) {
     return std::nullopt;
   }
   return value;
@@ -135,22 +148,27 @@ export template<char_range Range>
   auto next = std::ranges::begin(p_chars);
   auto const last = std::ranges::end(p_chars);
   hal::usize length = 0;
-  while (true) {
-    // Not string_view::ends_with(), which links the code of an exception that
-    // can't happen here
-    if (length >= p_ending.size()) {
-      auto const start = length - p_ending.size();
-      if (std::ranges::equal(p_buffer.subspan(start, p_ending.size()),
-                             p_ending)) {
-        return std::string_view(p_buffer.data(), start);
-      }
-    }
+  // How much of the ending the newest characters match
+  hal::usize matched = 0;
+  while (matched != p_ending.size()) {
     if ((length == p_buffer.size()) or (next == last)) {
       return std::nullopt;
     }
     p_buffer[length] = *next;
     length++;
     ++next;
+
+    if (p_buffer[length - 1] == p_ending[matched]) {
+      matched++;
+    } else {
+      // A shorter part of the ending can still match: after "\r\r", the second
+      // '\r' can be the start of "\r\n"
+      while (not std::ranges::equal(p_buffer.subspan(length - matched, matched),
+                                    p_ending | std::views::take(matched))) {
+        matched--;
+      }
+    }
   }
+  return std::string_view(p_buffer.data(), length - matched);
 }
 }  // namespace hal::inline v6
