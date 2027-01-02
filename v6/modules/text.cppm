@@ -147,8 +147,14 @@ export template<char_range Range>
   auto next = std::ranges::begin(p_chars);
   auto const last = std::ranges::end(p_chars);
   hal::usize length = 0;
-  // How much of the ending the newest characters match
+  // How many characters of the ending have been found so far
   hal::usize matched = 0;
+  // Whether the newest characters are the first p_count ones of the ending
+  auto const newest_are_first = [&](hal::usize p_count) {
+    return std::ranges::equal(p_buffer.subspan(length - p_count, p_count),
+                              p_ending | std::views::take(p_count));
+  };
+
   while (matched != p_ending.size()) {
     if ((length == p_buffer.size()) or (next == last)) {
       return std::nullopt;
@@ -159,14 +165,20 @@ export template<char_range Range>
 
     if (p_buffer[length - 1] == p_ending[matched]) {
       matched++;
-    } else {
-      // A shorter part of the ending can still match. For example, "--->" ends
-      // with "-->": the third '-' isn't the '>' that should come next, but the
-      // newest two are the start of the ending.
-      while (not std::ranges::equal(p_buffer.subspan(length - matched, matched),
-                                    p_ending | std::views::take(matched))) {
-        matched--;
-      }
+      continue;
+    }
+    // The wrong character came, but the newest ones can still be the start of
+    // the ending. So this can't always go back to 0. For example, when looking
+    // for "-->" in "--->":
+    //
+    //   -      1 found
+    //   --     2 found
+    //   ---    not a '>', but the newest two are "--", so still 2 found
+    //   --->   3 found, which is all of it
+    //
+    // Try fewer and fewer characters until they match, which 0 always do.
+    while (not newest_are_first(matched)) {
+      matched--;
     }
   }
   return std::string_view(p_buffer.data(), length - matched);
