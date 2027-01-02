@@ -30,6 +30,7 @@ export import :math;
 export import :overflow_counter;
 export import :rescale;
 export import :serial;
+export import :serial_range;
 export import :spi;
 export import :steady_clock;
 export import :text;
