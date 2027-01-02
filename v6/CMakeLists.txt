@@ -43,6 +43,7 @@ libhal_add_library(util
         modules/overflow_counter.cppm
         modules/rescale.cppm
         modules/serial.cppm
+        modules/serial_range.cppm
         modules/spi.cppm
         modules/steady_clock.cppm
         modules/text.cppm
@@ -51,6 +52,7 @@ libhal_add_library(util
     SOURCES
         src/bit_bang_i2c.cpp
         src/bit_bang_spi.cpp
+        src/serial_range.cpp
 )
 
 target_link_libraries(util
@@ -80,6 +82,7 @@ libhal_add_tests(util
         overflow_counter
         rescale
         serial
+        serial_range
         spi
         steady_clock
         text
