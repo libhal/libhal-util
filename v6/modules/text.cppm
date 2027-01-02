@@ -84,28 +84,33 @@ export template<std::integral T, char_range Range>
   }
 
   // Convert each digit as it's read, which needs no buffer, unlike
-  // std::from_chars
-  T value{};
+  // std::from_chars. The digits are counted without the sign, because the
+  // lowest T has no positive counterpart.
+  using magnitude = std::make_unsigned_t<T>;
+  constexpr auto lowest = static_cast<magnitude>(std::numeric_limits<T>::min());
+  constexpr auto highest =
+    static_cast<magnitude>(std::numeric_limits<T>::max());
+  // For an i8, these are 128 and 127
+  magnitude const limit = negative ? lowest : highest;
+
+  magnitude value = 0;
   bool has_digits = false;
   bool fits = true;
   // An integer that doesn't fit is still read to its end, so that the next read
   // doesn't take the rest of it for another integer
   while ((next != last) and is_digit(*next)) {
-    auto const digit = static_cast<T>(*next - '0');
+    auto const digit = static_cast<magnitude>(*next - '0');
     has_digits = true;
-    fits = fits and not __builtin_mul_overflow(value, T{ 10 }, &value);
-    // A negative integer counts down, because the lowest T has no positive
-    // counterpart
     fits =
-      fits and not(negative ? __builtin_sub_overflow(value, digit, &value)
-                            : __builtin_add_overflow(value, digit, &value));
+      fits and (value <= (limit / 10)) and (digit <= (limit - (value * 10)));
+    value = static_cast<magnitude>((value * 10) + digit);
     ++next;
   }
 
   if (not has_digits or not fits) {
     return std::nullopt;
   }
-  return value;
+  return static_cast<T>(negative ? (0 - value) : value);
 }
 
 /**
@@ -142,8 +147,14 @@ export template<char_range Range>
   auto next = std::ranges::begin(p_chars);
   auto const last = std::ranges::end(p_chars);
   hal::usize length = 0;
-  // How much of the ending the newest characters match
+  // How many characters of the ending have been found so far
   hal::usize matched = 0;
+  // Whether the newest characters are the first p_count ones of the ending
+  auto const newest_are_first = [&](hal::usize p_count) {
+    return std::ranges::equal(p_buffer.subspan(length - p_count, p_count),
+                              p_ending | std::views::take(p_count));
+  };
+
   while (matched != p_ending.size()) {
     if ((length == p_buffer.size()) or (next == last)) {
       return std::nullopt;
@@ -154,13 +165,20 @@ export template<char_range Range>
 
     if (p_buffer[length - 1] == p_ending[matched]) {
       matched++;
-    } else {
-      // A shorter part of the ending can still match: after "\r\r", the second
-      // '\r' can be the start of "\r\n"
-      while (not std::ranges::equal(p_buffer.subspan(length - matched, matched),
-                                    p_ending | std::views::take(matched))) {
-        matched--;
-      }
+      continue;
+    }
+    // The wrong character came, but the newest ones can still be the start of
+    // the ending. So this can't always go back to 0. For example, when looking
+    // for "-->" in "--->":
+    //
+    //   -      1 found
+    //   --     2 found
+    //   ---    not a '>', but the newest two are "--", so still 2 found
+    //   --->   3 found, which is all of it
+    //
+    // Try fewer and fewer characters until they match, which 0 always do.
+    while (not newest_are_first(matched)) {
+      matched--;
     }
   }
   return std::string_view(p_buffer.data(), length - matched);

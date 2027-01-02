@@ -139,7 +139,7 @@ void read_until_test()
 
     // Exercise + Verify
     expect(hal::read_until("\r\r\nOK"sv, "\r\nOK", buffer) == "\r"sv);
-    expect(hal::read_until("aaab"sv, "aab", buffer) == "a"sv);
+    expect(hal::read_until("--->"sv, "-->", buffer) == "-"sv);
     expect(hal::read_until("ababac"sv, "abac", buffer) == "ab"sv);
   };
 
