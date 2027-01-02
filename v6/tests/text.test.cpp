@@ -43,6 +43,15 @@ void read_integer_test()
       // Exercise + Verify
       expect(hal::read_integer<T>(lowest) == std::numeric_limits<T>::min());
       expect(hal::read_integer<T>(highest) == std::numeric_limits<T>::max());
+      // Any number of zeros in front
+      auto const sign = lowest.starts_with('-') ? "-"s : ""s;
+      auto const digits = lowest.substr(sign.size());
+      auto const zeros = std::string(40, '0');
+      expect(hal::read_integer<T>(sign + zeros + digits) ==
+             std::numeric_limits<T>::min());
+      expect(hal::read_integer<T>(zeros + highest) ==
+             std::numeric_limits<T>::max());
+      expect(hal::read_integer<T>(zeros) == T{ 0 });
       // One digit more
       expect(hal::read_integer<T>(highest + "0") == std::nullopt);
     } |
@@ -62,33 +71,29 @@ void read_integer_test()
     expect(hal::read_integer<hal::u32>("-1"sv) == std::nullopt);
   };
 
-  "[failure] read_integer() rejects an integer that is too long"_test = []() {
-    // Exercise + Verify
-    // The first characters alone would be a valid integer
-    expect(hal::read_integer<int>("0000000000000042"sv) == std::nullopt);
-  };
-
   "[failure] read_integer() rejects text that isn't an integer"_test = []() {
     // Exercise + Verify
     expect(hal::read_integer<int>(""sv) == std::nullopt);
     expect(hal::read_integer<int>("ERROR"sv) == std::nullopt);
     expect(hal::read_integer<int>("-"sv) == std::nullopt);
-    expect(hal::read_integer<int>("12-34"sv) == std::nullopt);
+    expect(hal::read_integer<int>("- 42"sv) == std::nullopt);
   };
 
   "[success] read_integer() continues after the last one"_test = []() {
     // Setup
-    std::istringstream stream("12,x,99999999999999999999,-3;");
+    std::istringstream stream("12-34,x,99999999999999999999,-3;");
     auto const chars = std::ranges::subrange(
       std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
 
     // Exercise
     auto const first = hal::read_integer<int>(chars);
+    auto const second = hal::read_integer<int>(chars);
     auto const too_long = hal::read_integer<int>(chars);
     auto const last = hal::read_integer<int>(chars);
 
     // Verify
     expect(first == 12);
+    expect(second == -34);
     expect(too_long == std::nullopt);
     expect(last == -3);
   };
@@ -115,6 +120,44 @@ void read_until_test()
 
     // Exercise + Verify
     expect(hal::read_until("\r\r\nOK"sv, "\r\nOK", buffer) == "\r"sv);
+    expect(hal::read_until("aaab"sv, "aab", buffer) == "a"sv);
+    expect(hal::read_until("ababac"sv, "abac", buffer) == "ab"sv);
+  };
+
+  "[success] read_until() stops at the first ending in any text"_test = []() {
+    // Setup
+    // Every text and ending of 'a' and 'b', up to 8 and 4 characters long
+    auto const make = [](hal::usize p_length, unsigned p_bits) {
+      std::string text;
+      for (hal::usize i = 0; i < p_length; i++) {
+        text += ((p_bits >> i) & 1U) != 0U ? 'b' : 'a';
+      }
+      return text;
+    };
+    std::array<char, 8> buffer{};
+    int wrong = 0;
+
+    // Exercise
+    for (hal::usize size = 1; size <= 4; size++) {
+      for (unsigned ending_bits = 0; ending_bits < (1U << size);
+           ending_bits++) {
+        auto const ending = make(size, ending_bits);
+        for (unsigned bits = 0; bits < (1U << 8U); bits++) {
+          auto const text = make(8, bits);
+          auto const found = hal::read_until(text, ending, buffer);
+          auto const position = text.find(ending);
+          auto const expected = position == std::string::npos
+                                  ? std::optional<std::string_view>{}
+                                  : std::string_view(text).substr(0, position);
+          if (found != expected) {
+            wrong++;
+          }
+        }
+      }
+    }
+
+    // Verify
+    expect(that % 0 == wrong);
   };
 
   "[success] read_until() fills the whole buffer"_test = []() {
