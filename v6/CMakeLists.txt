@@ -45,6 +45,7 @@ libhal_add_library(util
         modules/serial.cppm
         modules/spi.cppm
         modules/steady_clock.cppm
+        modules/text.cppm
         modules/to_array.cppm
         modules/units.cppm
     SOURCES
@@ -81,6 +82,7 @@ libhal_add_tests(util
         serial
         spi
         steady_clock
+        text
         to_array
         units
     MODULES
